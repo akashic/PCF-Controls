@@ -9,39 +9,6 @@ const CLOSE = "\n}";
 const wrap = (inner: string): string => OPEN + inner + CLOSE;
 const inner = (css: string): string => css.slice(OPEN.length, css.length - CLOSE.length);
 
-/**
- * The lowest brace depth a browser reaches in `css`, scanning outside strings and
- * comments the way the CSS tokenizer does (N-1): a backslash escapes the next
- * character, inside a string or outside one; in a string, a backslash before a line
- * break continues the string, and an unescaped line break ends it. Below 0 means a
- * `}` could close `@scope` early. (CR is treated as a line break on its own, so
- * callers avoid a backslash before CRLF.)
- */
-function minDepth(css: string): number {
-  let depth = 0;
-  let min = 0;
-  for (let i = 0; i < css.length; i++) {
-    const ch = css[i];
-    if (ch === "\\") {
-      i++;
-    } else if (ch === "/" && css[i + 1] === "*") {
-      const end = css.indexOf("*/", i + 2);
-      i = end === -1 ? css.length : end + 1;
-    } else if (ch === '"' || ch === "'") {
-      i++;
-      while (i < css.length && css[i] !== ch && !/[\n\r\f]/.test(css[i])) {
-        i += css[i] === "\\" ? 2 : 1;
-      }
-    } else if (ch === "{") {
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-      min = Math.min(min, depth);
-    }
-  }
-  return min;
-}
-
 /** Every result this file produced, for CSS-018 and CSS-029. */
 const results: { input: string; result: PreparedStylesheet }[] = [];
 function prepare(css: string): PreparedStylesheet {
@@ -291,12 +258,19 @@ describe("prepareStylesheet: @import", () => {
 });
 
 const isNewline = (ch: string | undefined): boolean => ch === "\n" || ch === "\r" || ch === "\f";
+const isAsciiDigit = (ch: string | undefined): boolean => ch !== undefined && ch >= "0" && ch <= "9";
 const isNameStart = (ch: string | undefined): boolean => ch !== undefined && (/[A-Za-z_]/.test(ch) || ch.charCodeAt(0) >= 0x80);
 const isNameChar = (ch: string | undefined): boolean => isNameStart(ch) || (ch !== undefined && /[0-9-]/.test(ch));
 /** CSS Syntax §4.3.8: a backslash starts an escape unless a line break follows it. */
 const isValidEscape = (css: string, i: number): boolean => css[i] === "\\" && i + 1 < css.length && !isNewline(css[i + 1]);
 const startsIdent = (css: string, i: number): boolean =>
   css[i] === "-" ? isNameStart(css[i + 1]) || css[i + 1] === "-" || isValidEscape(css, i + 1) : isNameStart(css[i]) || isValidEscape(css, i);
+/** CSS Syntax §4.3.10. */
+const startsNumber = (css: string, i: number): boolean =>
+  isAsciiDigit(css[i]) ||
+  (css[i] === "." && isAsciiDigit(css[i + 1])) ||
+  ((css[i] === "+" || css[i] === "-") && (isAsciiDigit(css[i + 1]) || (css[i + 1] === "." && isAsciiDigit(css[i + 2]))));
+const NUMBER = /[+-]?(?:\d*\.\d+|\d+)(?:[eE][+-]?\d+)?/y;
 
 /** CSS Syntax §4.3.7: decodes the escape whose backslash is just before `i`. Returns the character and the index after the escape. */
 function consumeEscape(css: string, i: number): [string, number] {
@@ -317,13 +291,39 @@ function consumeEscape(css: string, i: number): [string, number] {
   return [css[i], i + 1];
 }
 
+/** Consumes an ident sequence starting at `i`, decoding escapes. Returns the name and the index after it. */
+function consumeName(css: string, i: number): [string, number] {
+  let name = "";
+  let j = i;
+  while (j < css.length) {
+    if (isNameChar(css[j])) {
+      name += css[j];
+      j++;
+    } else if (isValidEscape(css, j)) {
+      const [decoded, next] = consumeEscape(css, j + 1);
+      name += decoded;
+      j = next;
+    } else {
+      break;
+    }
+  }
+  return [name, j];
+}
+
 /**
- * The at-keyword names a browser reads in `css`, with escapes decoded (CSS Syntax §4.3),
- * skipping comments and strings. Not a full tokenizer: enough to see whether an
- * `@import` survives in any spelling.
+ * Reads `css` the way a browser's CSS tokenizer does (CSS Syntax §4.3; N-1): comments;
+ * strings, which an unescaped line break ends; escapes, inside and outside strings;
+ * numbers and dimensions (`1url(` isn't a url); hashes (`#url(`); at-keywords, with
+ * escapes decoded; whole identifiers (`myurl(`, `-url(` aren't urls); and unquoted
+ * `url(…)` tokens (§4.3.6), which run to the first unescaped `)` or the end of the text
+ * and hide braces, quotes, `;` and `/*`. Returns the lowest `{}` depth reached (below 0
+ * means a `}` could close `@scope` early) and the at-keyword names.
  */
-function browserAtKeywords(css: string): string[] {
-  const names: string[] = [];
+function scanCss(input: string): { minDepth: number; atKeywords: string[] } {
+  const css = input.replace(/\r\n|\r|\f/g, "\n");
+  const atKeywords: string[] = [];
+  let depth = 0;
+  let min = 0;
   let i = 0;
   while (i < css.length) {
     const ch = css[i];
@@ -332,35 +332,54 @@ function browserAtKeywords(css: string): string[] {
       i = end === -1 ? css.length : end + 2;
     } else if (ch === '"' || ch === "'") {
       i++;
-      while (i < css.length && css[i] !== ch && !isNewline(css[i])) {
+      while (i < css.length && css[i] !== ch && css[i] !== "\n") {
         i += css[i] === "\\" ? 2 : 1;
       }
       i++;
-    } else if (ch === "\\") {
-      i += 2;
-    } else if (ch === "@" && startsIdent(css, i + 1)) {
-      let j = i + 1;
-      let name = "";
-      while (j < css.length) {
-        if (isNameChar(css[j])) {
-          name += css[j];
-          j++;
-        } else if (isValidEscape(css, j)) {
-          const [decoded, next] = consumeEscape(css, j + 1);
-          name += decoded;
-          j = next;
-        } else {
-          break;
-        }
+    } else if (startsNumber(css, i)) {
+      NUMBER.lastIndex = i;
+      const match = NUMBER.exec(css);
+      i += match ? match[0].length : 1;
+      if (startsIdent(css, i)) {
+        i = consumeName(css, i)[1];
       }
-      names.push(name);
-      i = j;
+    } else if (ch === "@" && startsIdent(css, i + 1)) {
+      const [name, next] = consumeName(css, i + 1);
+      atKeywords.push(name);
+      i = next;
+    } else if (ch === "#" && (isNameChar(css[i + 1]) || isValidEscape(css, i + 1))) {
+      i = consumeName(css, i + 1)[1];
+    } else if (startsIdent(css, i)) {
+      const [name, next] = consumeName(css, i);
+      i = next;
+      if (name.toLowerCase() === "url" && css[i] === "(") {
+        let j = i + 1;
+        while (css[j] === " " || css[j] === "\t" || css[j] === "\n") {
+          j++;
+        }
+        if (css[j] !== '"' && css[j] !== "'") {
+          while (j < css.length && css[j] !== ")") {
+            j += isValidEscape(css, j) ? 2 : 1;
+          }
+          j++;
+        }
+        i = j;
+      }
     } else {
+      if (ch === "{") {
+        depth++;
+      } else if (ch === "}") {
+        depth--;
+        min = Math.min(min, depth);
+      }
       i++;
     }
   }
-  return names;
+  return { minDepth: min, atKeywords };
 }
+
+const minDepth = (css: string): number => scanCss(css).minDepth;
+const browserAtKeywords = (css: string): string[] => scanCss(css).atKeywords;
 
 const importsABrowserReads = (css: string): number => browserAtKeywords(css).filter((name) => name.toLowerCase() === "import").length;
 
@@ -452,6 +471,117 @@ describe("prepareStylesheet: escapes and comments inside an @import rule", () =>
   );
 });
 
+describe("prepareStylesheet: unquoted url(…) is one token (CSS Syntax §4.3.6; N-1, G-24)", () => {
+  test.each([
+    ".a{b:url(})}",
+    ".a{b:url(/*)} .c{}",
+    ".a{b:url({)}",
+    ".a{b:url(;)} .c{}",
+    ".a{b:url(\\))} .c{}",
+    ".a{b:URL(})}",
+    ".a{b:Url(})}",
+    ".a{b:u\\72l(})}",
+    ".a{b:url(  })}",
+    ".a{b:url(\n})}",
+    ".a{b:url(x\\)})} .c{}",
+    ".a{b:url(x\\\n})} .c{}",
+    ".a{} url(} .b{}",
+    ".a{b:url(a b})} .c{}",
+  ])("CSS-044: braces, quotes, ; and /* inside an unquoted url are kept as written: %j", (css) => {
+    expect(prepare(css)).toStrictEqual({ css: wrap(css), removedImports: 0 });
+  });
+
+  test.each([
+    ['.a{b:url(")} } .c{}', '.a{b:url(")}  .c{}'],
+    [".a{b:url(')} } .c{}", ".a{b:url(')}  .c{}"],
+  ])("CSS-044: a quote inside an unquoted url doesn't start a string: %j", (css, expected) => {
+    expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: 0 });
+  });
+
+  test.each([
+    ["url({)} a{color:red}", "url({) a{color:red}"],
+    [".x{b:url(x{)}} a{color:red}", ".x{b:url(x{)} a{color:red}"],
+    ["URL({)} a{}", "URL({) a{}"],
+    ["u\\72l({)} a{}", "u\\72l({) a{}"],
+  ])("CSS-045: a } after a url-token that would close @scope is removed: %j", (css, expected) => {
+    const result = prepare(css);
+    expect(result).toStrictEqual({ css: wrap(expected), removedImports: 0 });
+    expect(minDepth(inner(result.css))).toBeGreaterThanOrEqual(0);
+  });
+
+  test.each([
+    ['.a{b:url("})")} .c{}', '.a{b:url("})")} .c{}'],
+    [".a{b:url( '}' )} .c{}", ".a{b:url( '}' )} .c{}"],
+    ['url("{)") } a{}', 'url("{)")  a{}'],
+  ])("CSS-046: url(\"…\") and url('…') are a function with a string: %j", (css, expected) => {
+    expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: 0 });
+  });
+
+  test.each([
+    ["a dimension", "1url("],
+    ["an identifier starting with -", "-url("],
+    ["a longer identifier", "myurl("],
+    ["an identifier ending in url", "aurl("],
+    ["an at-keyword", "@url("],
+    ["a hash", "#url("],
+    ["a space before (", "url ("],
+  ])("CSS-047: %s (%s) isn't a url-token, so the } after it counts", (_label, prefix) => {
+    expect(prepare(`.a{b:${prefix}}} .c{}`)).toStrictEqual({ css: wrap(`.a{b:${prefix}} .c{}`), removedImports: 0 });
+  });
+
+  test.each([
+    ["@import url(/*); .c{} /* */ ;", " .c{} /* */ ;"],
+    ["@import url(;x); .c{}", " .c{}"],
+    ["@import url(}x); .c{}", " .c{}"],
+    ["@import url({x); .c{}", " .c{}"],
+    ['@import url(a"b); .c{}', " .c{}"],
+    [".a{@import url(}) } .b{}", ".a{} .b{}"],
+  ])("CSS-048: an @import prelude with a url-token ends at its ; (or an enclosing }): %j", (css, expected) => {
+    expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: 1 });
+  });
+
+  test.each([
+    ["x{b:url(@import)}", "x{b:url()}", 1],
+    ["x{b:URL(@IMPORT/a.png)}", "x{b:URL(/a.png)}", 1],
+    ["x{b:url(@import @import)}", "x{b:url( )}", 2],
+    ["x{b:url(@imp@importort)}", "x{b:url()}", 2],
+    ['x{b:url("@import")}', 'x{b:url("")}', 1],
+  ])("CSS-049: @import text inside a url is removed and counted (N-2, N-8): %j", (css, expected, count) => {
+    expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: count });
+  });
+
+  test("CSS-050: the test's reader follows the url-token rules", () => {
+    expect(minDepth("url({)}")).toBe(-1);
+    expect(minDepth(".a{b:url(})}")).toBe(0);
+    expect(minDepth(".a{b:myurl(}}")).toBe(-1);
+    expect(minDepth(".a{b:1url(}}")).toBe(-1);
+    expect(minDepth(".a{b:u\\72l(})}")).toBe(0);
+    expect(minDepth('.a{b:url("})")}')).toBe(0);
+    expect(minDepth("aurl(}\\/*a} aurl(url(}")).toBe(-2);
+    expect(browserAtKeywords("x{b:url(@import)} @media x{}")).toEqual(["media"]);
+  });
+
+  // url-tokens in every spelling, next to the characters they must hide.
+  const urlTokens = ["url(", "URL(", "u\\72l(", "url( ", "myurl(", "1url(", "#url(", ")", "{", "}", "}", '"', "'", "/*", "*/", ";", "\\", "a", " "];
+  const urlRng = mulberry32(77);
+  const urlFuzz = Array.from({ length: 2000 }, () => randomString(urlRng, urlTokens, 10));
+
+  test("CSS-051: 2,000 seeded inputs around url-tokens never throw, and nothing can close @scope early", () => {
+    const wrong: string[] = [];
+    for (const css of urlFuzz) {
+      try {
+        const result = prepare(css);
+        if (!result.css.startsWith(OPEN) || !result.css.endsWith(CLOSE) || result.removedImports !== 0 || minDepth(inner(result.css)) < 0) {
+          wrong.push(`${JSON.stringify(css)} → ${JSON.stringify(result)}`);
+        }
+      } catch (error) {
+        wrong.push(`${JSON.stringify(css)} threw ${String(error)}`);
+      }
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+  });
+});
+
 describe("prepareStylesheet: contract guarantees", () => {
   describe("assumes G-12: values that aren't strings count as empty", () => {
     test.each([[null], [undefined], [42]])("CSS-019: %p", (value) => {
@@ -466,7 +596,7 @@ describe("prepareStylesheet: contract guarantees", () => {
   const fuzz = Array.from({ length: 2000 }, () => randomString(rng, tokens, 12));
 
   // N-1: escapes and line breaks, without @import, so removals can't join pieces into new
-  // comment delimiters. CR is left out: minDepth() reads a lone CR as a line break.
+  // comment delimiters. "a" next to "url(" gives "aurl(", which is a function, not a url-token.
   const escapeTokens = [" ", ";", "{", "}", "}", '"', "'", "/*", "*/", "\\", "\\", "\n", "a", "url(", ")"];
   const escapeRng = mulberry32(42);
   const escapeFuzz = Array.from({ length: 2000 }, () => randomString(escapeRng, escapeTokens, 12));
@@ -505,7 +635,6 @@ describe("prepareStylesheet: contract guarantees", () => {
   test("CSS-029: no } in the inner text can close @scope early (G-24)", () => {
     prepareStylesheet("} .a{}");
     const escapes = results
-      .filter(({ input }) => !input.includes("\\\r"))
       .filter(({ result }) => minDepth(inner(result.css)) < 0)
       .map(({ input, result }) => `${JSON.stringify(input)} → ${JSON.stringify(result.css)}`);
     expect(results.length).toBeGreaterThan(2000);

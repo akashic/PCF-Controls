@@ -51,6 +51,13 @@ Fault seeding (another agent mutating the implementation) showed the tests misse
 
 Warning keys needed no decision, being already in the contract, §4 and §5.7: each invalid `styleClass` token has its own warning key, distinct from the key for a `styleClass` value that isn't text (CFG-045, CFG-046).
 
+### Contract points from existing decisions (14 December 2026)
+
+Two consequences of decisions already made, raised by the coordinator; no new decision was needed:
+
+- **Unquoted `url(…)` is one token** (CSS Syntax §4.3.6; follows from N-1 and G-24). When the identifier `url` (any case, escapes decoded, so `u\72l` counts) is followed directly by `(`, whitespace is skipped; if the next character isn't a quote, everything up to the first unescaped `)`, or the end of the text, is one token, inside which braces, quotes, `;` and `/*` aren't structure and `\` escapes the next character except a line break. `url("…")` and `url('…')` are a function with a string. `1url(`, `-url(`, `myurl(`, `aurl(`, `@url(`, `#url(` and `url (` aren't url-tokens. A `}` that would then close `@scope` is removed; an `@import` prelude holding `url(/*)` ends at its `;`; `@import` text inside an unquoted url is removed and counted like text in comments and strings (N-2, N-8). The tests' reference reader (`scanCss`) now models url-tokens, numbers and dimensions, hashes and whole identifiers (CSS-044 to CSS-051).
+- **C1 control characters** (U+0080 to U+009F, NEL included) make a URL `unparseable`, the same as C0 and DEL (§5.1). U+00A1 and above are unaffected unless already refused (URL-105, URL-106, EDIT-019).
+
 ---
 
 ## 1. Approach
@@ -101,10 +108,10 @@ Tests that depend on an assumption from §4 sit in a `describe("assumes G-nn: �
   - (a) `new URL(result.href)` doesn't throw;
   - (b) its `protocol`, lower-cased, is one of `http: https: mailto: tel: msteams: ms-word: ms-excel: ms-powerpoint:`;
   - (c) `kind === "web"` exactly when the protocol is `http:` or `https:`;
-  - (d) `href` has no whitespace other than U+0020, and no C0 control or DEL (G-05);
+  - (d) `href` has no whitespace other than U+0020, and no C0 control, DEL or C1 control (G-05, §5.1);
   - (e) for an Office protocol, the carried address (what follows the scheme, after a leading `ofe|u|` or `ofv|u|` in any case, if present) matches `/^https?:\/\//i` and contains no literal `|` (O-1 to O-4);
   - (f) `href === new URL(prefixed(value)).href`, where `prefixed` is the G-01 rule written in the test;
-  - (g) the trimmed value has no whitespace other than U+0020, and no C0 control or DEL (G-05). The parser would percent-encode or strip them, so (d) alone can't see them.
+  - (g) the trimmed value has no whitespace other than U+0020, and no C0 control, DEL or C1 control (G-05, §5.1). The parser would percent-encode or strip them, so (d) alone can't see them.
 - **Deep freezing.** `deepFreeze(obj)` is used on inputs, so a function that mutates its input throws in the test.
 - **Timing bound.** `expectFast(fn, ms = 1000)` runs `fn` and asserts it took under `ms` milliseconds. It's used only for ReDoS-style inputs, and the bound is generous so CI noise doesn't fail it.
 
@@ -235,6 +242,8 @@ Categories: **spec** (documented behaviour), **boundary**, **adversarial** (mali
 | URL-102 | O-4: a literal `\|` in the carried address | the three decision examples (`ofe\|u\|https://a.com/d\|s\|javascript:alert(1)`, the short form of it, `ofe\|u\|https://a.com/d\|s\|https://b.com`), the short form with `\|s\|https://b.com`, `OFV\|U\|https://a.com/a\|b.docx`, `ofe\|u\|https://a.com/d?x=1\|2`, `https://a.com/d\|`, in all three schemes | `officeTargetNotAllowed` | adversarial | — |
 | URL-103 | O-4: an encoded pipe | `"ms-word:ofe\|u\|https://a.com/d%7Cx.docx"`, `ofv` with `%7c`, the short form `"ms-excel:https://a.com/d%7Cx.xlsx"`, `"ms-powerpoint:OFE\|U\|https://a.com/d?x=1%7C2"` | ok, `app`, `href === new URL(value).href` | boundary | — |
 | URL-104 | O-1: no other command or shape | `abc\|u\|`, `ofx\|u\|`, `ofe\|` (no `u`), `ofe\|x\|`, `ofe\|\|`, `ofe\|u\|ofe\|u\|`, `\|u\|`, each before `https://a.com/d.docx`, in all three schemes | `officeTargetNotAllowed` | adversarial | — |
+| URL-105 | §5.1: C1 controls | each of U+0080 to U+009F inside the host, path and query of an https URL, a `www.` value, `tel:`, `mailto:`, an Office link, and at the start and end of the value; NEL (U+0085) at both ends, which isn't trimmed | `unparseable` each | adversarial | — |
+| URL-106 | §5.1: printable Latin-1 is unaffected | U+00A1, U+00A2, U+00A9, U+00BF, U+00C0, U+00E9, U+00FF in an https path | ok, `href === new URL(value).href` | boundary | — |
 
 ### 2.2 `checkEdit` and `EDIT_MESSAGES` (`logic/url.ts`)
 
@@ -258,6 +267,7 @@ Categories: **spec** (documented behaviour), **boundary**, **adversarial** (mali
 | EDIT-016 | the saved value is never normalised | every ok value from EDIT-014 | `value` never gains a scheme or trailing slash, and never changes case | contract | — |
 | EDIT-017 | G-05: spaces kept as typed | `" tel:+61 3 9600 4000 "`, `"https://x.com/a b"`, `"ms-word:ofe\|u\|https://sp/My Doc.docx"` | `value` is the trimmed input: `"tel:+61 3 9600 4000"`, `"https://x.com/a b"` (not `%20`), and the Office link unchanged | spec | — |
 | EDIT-018 | N-4, N-14 in the editor | the two N-4 examples, `tel:+61` U+00AD `3`, and `https://x.com/a` U+E0041 `b` | `{ ok: false, message: EDIT_MESSAGES.invalid }` | spec | — |
+| EDIT-019 | §5.1: C1 controls in the editor | `https://x.com/a` + U+0080, U+0085, U+009B or U+009F + `b` | `{ ok: false, message: EDIT_MESSAGES.invalid }` | spec | — |
 
 ### 2.3 `resolveDisplay` (`logic/display.ts`)
 
@@ -461,7 +471,7 @@ Base raw `R`: `{ displayText: "Open", fallbackText: null, displayAs: "0", openIn
 | CSS-026 | G-23 example: a block ends the import | `"@import url(x)\n.a{color:red;}\n.b{}"`; `"@import url(x) {a:b} .c{}"` | `{ css: wrap("\n.b{}"), removedImports: 1 }`; `{ css: wrap(" .c{}"), removedImports: 1 }` | spec | — |
 | CSS-027 | G-23 example: an enclosing `}` ends the import | `".a{@import x} .b{}"` | `css === wrap(".a{} .b{}")`; `removedImports: 1` | spec | — |
 | CSS-028 | escaped quote in a string | `"a{content:\"\\\"}\"} }"` (a string holding `\"}`, then a stray `}`) | `css === wrap("a{content:\"\\\"}\"} ")` | adversarial | — |
-| CSS-029 | G-24 invariant: nothing can close `@scope` early | the CSS-020 fuzz run and every input above (only a backslash before CRLF is skipped, because the test's scanner reads a lone CR as a line break) | in the inner text, scanned per N-1 (escapes inside and outside strings, line breaks end strings), brace depth never goes below 0 | adversarial | — |
+| CSS-029 | G-24 invariant: nothing can close `@scope` early | the CSS-020 fuzz run and every input above | in the inner text, read by the tests' CSS reader (N-1 escapes and strings, comments, unquoted url-tokens, numbers, hashes, whole identifiers), brace depth never goes below 0 | adversarial | — |
 | CSS-030 | N-1: a line break ends a string | `".a{content:\"x\n} } .b{color:red}\"}"`, the same with `'` and `\r\n`, and `'.a{content:"x\f}} .b{}"}'` | `wrap('.a{content:"x\n}  .b{color:red}"}')`, `wrap(".a{content:'x\r\n}  .b{color:red}'}")`, `wrap('.a{content:"x\f} .b{}"}')`; `removedImports: 0`; and brace depth never below 0 | adversarial | — |
 | CSS-031 | §7.2 encoded forms: an at-keyword spelled with CSS escapes is `@import` | `"@\\69mport url(x.css); .c{}"`, `"@\\69 mport …"` (a hex escape eats one space), `"@\\49MPORT …"`, `"@\\im\\port …"` (non-hex escapes), `"@\\000069mport …"`, `"@\\69\\6d\\70\\6f\\72\\74  url(x.css); .c{}"`, `"@\\49\\4D PORT …"`, `"@\\69\r\nmport …"` | `{ css: wrap(" .c{}"), removedImports: 1 }` each. A test-side CSS decoder (CSS Syntax §4.3) first confirms each input reads as `@import` | adversarial | — |
 | CSS-032 | N-1, N-9: a backslash before a line break isn't an escape, so the at-keyword ends there | `"@imp\\\nort url(x.css); .c{}"`, `"@\\\nimport url(x.css); .c{}"`, `"@IMP\\\r\nORT url(x.css); .c{}"`; and `"@import\\\n url(x.css); .c{}"` (the name is `import`) | the first three kept as written, `removedImports: 0`; the last `{ css: wrap(" .c{}"), removedImports: 1 }` | adversarial | — |
@@ -474,8 +484,16 @@ Base raw `R`: `{ displayText: "Open", fallbackText: null, displayAs: "0", openIn
 | CSS-039 | N-7: a stray `}` ends an `@import` and is dropped | `"@import url(x) } .b{}"`, `".a{} @import x } .b{}"` | `wrap(" .b{}")`, `wrap(".a{}  .b{}")`; `removedImports: 1` each | spec | — |
 | CSS-040 | N-2, N-8: `@import` text in comments and strings | the decision example `'/* @import x; */ .a{content:"@IMPORT y"}'` (→ `'/*  x; */ .a{content:" y"}'`, 2); `'.a{content:"@ImPoRt"}'` (→ `'.a{content:""}'`, 1); `".a{content:'@import @import'}"` (→ `".a{content:' '}"`, 2); `'.a{content:"@import\n}'`, a string ended by a line break (→ `'.a{content:"\n}'`, 1); `"/* @imp@importort */ .a{}"` (→ `"/*  */ .a{}"`, 2: the second `@import` forms after the first removal). Escapes aren't decoded: `"/* @\\69mport x */ .a{}"`, `'.a{content:"@\\69mport"}'`, `"/* @\\IMPORT */ .a{}"` are kept, 0 | exact `css` and `removedImports` | spec | — |
 | CSS-041 | N-1: in a string, a backslash before a line break continues the string (CSS tokenizer) | `'.a{content:"x\\\n} } .b{}"}'`, `".a{content:'x\\\f}'} .b{}"` | kept as written, `removedImports: 0` | adversarial | — |
-| CSS-042 | N-1 and G-24 under escapes and line breaks | 2,000 seeded strings over `{`, `}`, quotes, comment delimiters, `\\`, `\n`, `url(`, `)` (no `@import`, no CR) | never throws; wrapped; `removedImports: 0`; brace depth never below 0 | robustness | — |
+| CSS-042 | N-1 and G-24 under escapes and line breaks | 2,000 seeded strings over `{`, `}`, quotes, comment delimiters, `\\`, `\n`, `a`, `url(`, `)` (no `@import`; `a` then `url(` makes the function `aurl(`, not a url-token) | never throws; wrapped; `removedImports: 0`; brace depth never below 0 | robustness | — |
 | CSS-043 | N-15: `@import` text inside a removed rule | `'@import "@import";'`, `'@import url("/*@import*/x.css");'`, `"@import /* @import */ url(x.css); .c{}"`, `"@import url(x) { a:'@IMPORT' } .b{}"`, `'.a{@import "@import"} .b{}'` | `wrap("")`, `wrap("")`, `wrap(" .c{}")`, `wrap(" .b{}")`, `wrap(".a{} .b{}")`; `removedImports: 1` each | spec | — |
+| CSS-044 | url-token: structure inside is kept | `".a{b:url(})}"`, `".a{b:url(/*)} .c{}"`, `".a{b:url({)}"`, `".a{b:url(;)} .c{}"`, `".a{b:url(\\))} .c{}"`, `URL(`, `Url(`, `u\\72l(`, whitespace after `(` (space or line break), `url(x\\)})`, `url(x\\` + line break + `})`, `".a{} url(} .b{}"` (to the end of the text), `url(a b})`; and a quote inside: `'.a{b:url(")} } .c{}'` | kept as written, count 0; with the quote, the later stray `}` is removed: `'.a{b:url(")}  .c{}'` | adversarial | — |
+| CSS-045 | url-token: the `}` after it that would close `@scope` | `"url({)} a{color:red}"`, `".x{b:url(x{)}} a{color:red}"`, `"URL({)} a{}"`, `"u\\72l({)} a{}"` | `wrap("url({) a{color:red}")`, `wrap(".x{b:url(x{)} a{color:red}")`, …; count 0; brace depth never below 0 | adversarial | — |
+| CSS-046 | quoted `url(` is a function with a string | `'.a{b:url("})")} .c{}'`, `".a{b:url( '}' )} .c{}"`, `'url("{)") } a{}'` | the first two kept; the third `wrap('url("{)")  a{}')`; count 0 | spec | — |
+| CSS-047 | not url-tokens | `.a{b:` + `1url(`, `-url(`, `myurl(`, `aurl(`, `@url(`, `#url(`, `url (` + `}} .c{}` | the second `}` is removed: `.a{b:<prefix>} .c{}`; count 0 | adversarial | — |
+| CSS-048 | an `@import` prelude with a url-token | `"@import url(/*); .c{} /* */ ;"` (→ `" .c{} /* */ ;"`), `url(;x)`, `url(}x)`, `url({x)`, `url(a"b)` (→ `" .c{}"`), `".a{@import url(}) } .b{}"` (→ `".a{} .b{}"`) | as stated, count 1 | adversarial | — |
+| CSS-049 | `@import` text inside a url (N-2, N-8) | `"x{b:url(@import)}"` (→ `"x{b:url()}"`, 1), `"x{b:URL(@IMPORT/a.png)}"` (→ `"x{b:URL(/a.png)}"`, 1), `"x{b:url(@import @import)}"` (→ `"x{b:url( )}"`, 2), `"x{b:url(@imp@importort)}"` (→ `"x{b:url()}"`, 2), `'x{b:url("@import")}'` (→ `'x{b:url("")}'`, 1) | as stated | spec | — |
+| CSS-050 | the tests' reader follows the url-token rules | direct checks of `scanCss` on url-tokens, `myurl(`, `1url(`, escaped and quoted forms, and `"aurl(}\\/*a} aurl(url(}"` (lowest depth −2) | as stated | contract | — |
+| CSS-051 | G-24 around url-tokens | 2,000 seeded strings over `url(`, `URL(`, `u\\72l(`, `url( `, `myurl(`, `1url(`, `#url(`, `)`, braces, quotes, comment delimiters, `;`, `\\`, `a`, space | never throws; wrapped; count 0; brace depth never below 0 | robustness | — |
 
 ### 2.9 `createWarner` (`logic/warnings.ts`)
 
@@ -731,33 +749,33 @@ These tests run in Node without a DOM, and §7.5 forbids jsdom and Testing Libra
 
 | Requirement | Tests |
 |---|---|
-| §2 Allowed URL schemes | URL-001–012, URL-020–025, URL-030–044, URL-050–057, URL-060–069, URL-076–079, URL-096–104 |
+| §2 Allowed URL schemes | URL-001–012, URL-020–025, URL-030–044, URL-050–057, URL-060–069, URL-076–079, URL-096–106 |
 | §2 Display text / fallback / no text | DISP-009–014, CFG-030–034 |
 | §2 Display as, Open in | DISP-001–005, DISP-008, CFG-002–008 |
-| §2 Editing, Empty URL, Read-only | DISP-015–019, EDIT-001–018 |
+| §2 Editing, Empty URL, Read-only | DISP-015–019, EDIT-001–019 |
 | §3 L-1 … L-7 (VERIFY) | Out of scope (§5); L-7 partly by STORE-022, STORE-023 |
 | §4 Validation: names | NAME-001–019, CFG-009–014 |
 | §4 Validation: styleClass | CFG-015–025, CFG-045, CFG-046 |
 | §4 Validation: enums | CFG-001–008 |
 | §5.1 step 1 (not readable) | DISP-017, DISP-024 |
 | §5.1 step 2 (empty) | URL-080, DISP-015, DISP-016 |
-| §5.1 step 3 (normalise, allow-list) | URL-001–104, DISP-020–023, DISP-032 |
+| §5.1 step 3 (normalise, allow-list) | URL-001–106, DISP-020–023, DISP-032 |
 | §5.1 step 4 (display text, no-text warning) | DISP-009–014, DISP-030, CFG-030–036 |
 | §5.1 step 5 (tooltip) | DISP-006 (rest out of scope, G-30) |
 | §5.2 Display (target, rel, new-tab note, app links) | DISP-001–008 |
-| §5.3 Editing (checks before saving) | EDIT-001–018, DISP-016, DISP-018, DISP-019 |
+| §5.3 Editing (checks before saving) | EDIT-001–019, DISP-016, DISP-018, DISP-019 |
 | §5.4 Syncing with the form | Out of scope (§5) |
 | §5.5 Query | QRY-001–003, STORE-002 |
 | §5.5 One request per name, timeout | STORE-004–009, STORE-014–021 |
 | §5.5 Checks (rows, type, size, SVG) | WR-007–045 |
 | §5.5 Decoding | WR-001–005, WR-016–019 |
 | §5.5 Icon data URI | WR-002, WR-003, WR-034, WR-036 |
-| §5.6 `@import`, `@scope` | CSS-001–043 |
+| §5.6 `@import`, `@scope` | CSS-001–051 |
 | §5.6 Class contract | EX-004 (view out of scope) |
 | §5.7 Failure handling | CFG-004, CFG-010, CFG-021, CFG-045, CFG-046, STORE-010–013, STORE-022, WR-038, WARN-001–013 |
 | §5.8 States | DISP-001, DISP-002, DISP-013, DISP-015–024 |
 | §6 Accessibility | DISP-008 (new-tab note), EX-011; the rest out of scope |
-| §7.2 Floor list | every bullet is covered: url.ts (URL-*), display.ts (DISP-*), config.ts (NAME-*, CFG-*), webResource.ts (WR-*), stylesheet.ts (CSS-005 to CSS-014, CSS-023 to CSS-043; encoded forms: CSS-031 to CSS-033), examples (EX-002 to EX-005) |
+| §7.2 Floor list | every bullet is covered: url.ts (URL-*), display.ts (DISP-*), config.ts (NAME-*, CFG-*), webResource.ts (WR-*), stylesheet.ts (CSS-005 to CSS-014, CSS-023 to CSS-051; encoded forms: CSS-031 to CSS-033), examples (EX-002 to EX-005) |
 | §7.4 Example deliverables | EX-001–017 |
 | §9 Don't inline SVG / don't rewrite the stored URL / no extra requests | WR-034, WR-036, EDIT-003, EDIT-016, DISP-022, STORE-027 |
 
@@ -765,8 +783,8 @@ These tests run in Node without a DOM, and §7.5 forbids jsdom and Testing Libra
 
 | Export | Tests |
 |---|---|
-| `checkUrl`, `UrlCheck`, `UrlProblem`, `UrlKind` | URL-001–104; cross-checked by DISP-007, EDIT-014 |
-| `checkEdit`, `EditCheck` | EDIT-001–005, EDIT-007–018 |
+| `checkUrl`, `UrlCheck`, `UrlProblem`, `UrlKind` | URL-001–106; cross-checked by DISP-007, EDIT-014 |
+| `checkEdit`, `EditCheck` | EDIT-001–005, EDIT-007–019 |
 | `EDIT_MESSAGES` | EDIT-005, EDIT-006, EDIT-007 |
 | `resolveDisplay`, `DisplayInput`, `DisplayState` | DISP-001–032 |
 | `parseConfig`, `RawProperties`, `ControlConfig`, `ParsedConfig` | CFG-001–046 |
@@ -774,7 +792,7 @@ These tests run in Node without a DOM, and §7.5 forbids jsdom and Testing Libra
 | `webResourceQuery` | QRY-001–003, STORE-002 |
 | `readWebResource`, `WebResourceResult`, `WebResourceProblem` | WR-001–045, STORE-002, STORE-008, STORE-025, EX-015 |
 | `WEB_RESOURCE_TYPES`, `MAX_WEB_RESOURCE_BYTES` | WR-000, WR-020–024, EX-003, EX-015 |
-| `prepareStylesheet`, `PreparedStylesheet` | CSS-002–043, EX-002 |
+| `prepareStylesheet`, `PreparedStylesheet` | CSS-002–051, EX-002 |
 | `SCOPE_ROOT` | CSS-001 |
 | `createWarner`, `Warning` | WARN-001–013, CFG-046; `Warning` shape by CFG-035, CFG-040 |
 | `createWebResourceStore`, `WebResourceStore`, `WebApiLike` | STORE-002–029 |
@@ -787,19 +805,19 @@ No contract export is untested. §5.4 and the VERIFY items are deliberately left
 
 | Module | spec | boundary | adversarial | robustness | contract | Total |
 |---|---|---|---|---|---|---|
-| url.ts: `checkUrl` (URL) | 27 | 21 | 22 | 2 | 6 | 78 |
-| url.ts: `checkEdit` (EDIT) | 7 | 5 | 1 | 1 | 4 | 18 |
+| url.ts: `checkUrl` (URL) | 27 | 22 | 23 | 2 | 6 | 80 |
+| url.ts: `checkEdit` (EDIT) | 8 | 5 | 1 | 1 | 4 | 19 |
 | display.ts (DISP) | 19 | 4 | 0 | 2 | 7 | 32 |
 | config.ts: `webResourceName` (NAME) | 6 | 6 | 4 | 2 | 1 | 19 |
 | config.ts: `parseConfig` (CFG) | 16 | 9 | 1 | 4 | 9 | 39 |
 | webResource.ts: query (QRY) | 1 | 1 | 0 | 0 | 1 | 3 |
 | webResource.ts: read and constants (WR) | 13 | 14 | 7 | 5 | 7 | 46 |
-| stylesheet.ts (CSS) | 17 | 4 | 14 | 3 | 5 | 43 |
+| stylesheet.ts (CSS) | 19 | 4 | 18 | 4 | 6 | 51 |
 | warnings.ts (WARN) | 3 | 2 | 2 | 1 | 5 | 13 |
 | data.ts (STORE) | 11 | 2 | 4 | 3 | 9 | 29 |
 | examples (EX) | 16 | 0 | 1 | 0 | 0 | 17 |
-| **Total** | **136** | **68** | **56** | **23** | **54** | **337** |
+| **Total** | **139** | **69** | **61** | **24** | **55** | **348** |
 
-56 of the 337 depend wholly or partly on an assumption in §4 that is still open, and name it in **Assumes**. Every gap in §4.1 is decided.
+56 of the 348 depend wholly or partly on an assumption in §4 that is still open, and name it in **Assumes**. Every gap in §4.1 is decided.
 
-Many IDs are table-driven (`test.each`), so Jest runs 1,046 test cases: url 385, config 194, webResource 141, stylesheet 122, display 108, data 45, examples 31, warnings 20.
+Many IDs are table-driven (`test.each`), so Jest runs 1,133 test cases: url 429, config 194, stylesheet 165, webResource 141, display 108, data 45, examples 31, warnings 20.

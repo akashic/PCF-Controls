@@ -455,6 +455,41 @@ describe("checkUrl: default-ignorable characters (N-4, N-13, N-14, decided 14 De
   });
 });
 
+describe("checkUrl: C1 control characters (§5.1: a control character makes a URL plain text)", () => {
+  const hex = (code: number): string => "U+" + code.toString(16).toUpperCase().padStart(4, "0");
+  const c1 = Array.from({ length: 0x20 }, (_, i) => 0x80 + i);
+
+  test.each(c1.map((code) => [hex(code), String.fromCharCode(code)]))("URL-105: %s in a URL makes it unparseable", (_label, ch) => {
+    const values = [
+      `https://exa${ch}mple.com`,
+      `https://x.com/a${ch}b`,
+      `https://x.com/?q=a${ch}b`,
+      `www.exa${ch}mple.com`,
+      `tel:+61${ch}3`,
+      `mailto:a@b.c?subject=a${ch}b`,
+      `ms-word:ofe|u|https://sp/a${ch}.docx`,
+      `${ch}https://example.com`,
+      `https://example.com${ch}`,
+    ];
+    const wrong = values.map((value) => ({ value, result: checkUrl(value) })).filter(({ result }) => result.ok || result.problem !== "unparseable");
+    expect(wrong).toEqual([]);
+  });
+
+  test("URL-105: NEL (U+0085) isn't trimmed like whitespace", () => {
+    const nel = String.fromCharCode(0x85);
+    expect(checkUrl(`${nel}https://example.com${nel}`)).toStrictEqual(fail("unparseable"));
+    expect(checkUrl(`javascript:alert(1)${nel}`).ok).toBe(false);
+  });
+
+  test.each([0xa1, 0xa2, 0xa9, 0xbf, 0xc0, 0xe9, 0xff].map((code) => [hex(code), String.fromCharCode(code)]))(
+    "URL-106: %s is printable, so a URL holding it is unaffected",
+    (_label, ch) => {
+      const value = `https://x.com/a${ch}b`;
+      expect(checkUrl(value)).toStrictEqual(ok(new URL(value).href, "web"));
+    },
+  );
+});
+
 describe("checkUrl: empty and odd values", () => {
   test.each([null, undefined, "", " ", "\t\n\r"])("URL-080: %j is empty", (value) => {
     expect(checkUrl(value)).toStrictEqual(fail("empty"));
@@ -599,6 +634,13 @@ describe("checkEdit", () => {
 
   test.each([`https://exa${ZWSP}mple.com`, `https://x.com/${RLO}fdp.exe`, `tel:+61${String.fromCharCode(0xad)}3`, `https://x.com/a${TAG_A}b`])(
     "EDIT-018: %j has a default-ignorable character, so shows the invalid message (N-4, N-14)",
+    (input) => {
+      expect(checkEdit(input, null)).toStrictEqual({ ok: false, message: EDIT_MESSAGES.invalid });
+    },
+  );
+
+  test.each([0x80, 0x85, 0x9b, 0x9f].map((code) => [`https://x.com/a${String.fromCharCode(code)}b`]))(
+    "EDIT-019: %j has a C1 control character, so shows the invalid message",
     (input) => {
       expect(checkEdit(input, null)).toStrictEqual({ ok: false, message: EDIT_MESSAGES.invalid });
     },

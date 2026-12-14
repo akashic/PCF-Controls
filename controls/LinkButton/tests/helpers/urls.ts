@@ -203,8 +203,8 @@ export function safeHrefProblems(value: unknown, result: UrlCheck): string[] {
     problems.push(`(c) kind ${result.kind} doesn't match ${protocol}`);
   }
   // eslint-disable-next-line no-control-regex
-  if (/[^\S ]|[\u0000-\u001F\u007F]/.test(result.href)) {
-    problems.push(`(d) href ${JSON.stringify(result.href)} has whitespace other than U+0020, or a control character`);
+  if (/[^\S ]|[\u0000-\u001F\u007F-\u009F]/.test(result.href)) {
+    problems.push(`(d) href ${JSON.stringify(result.href)} has whitespace other than U+0020, or a C0 or C1 control character`);
   }
   if (OFFICE_PROTOCOLS.has(protocol) && !/^https?:\/\//i.test(officeCarried(result.href, protocol))) {
     problems.push(`(e) Office link ${JSON.stringify(result.href)} doesn't carry an http(s) address`);
@@ -214,8 +214,8 @@ export function safeHrefProblems(value: unknown, result: UrlCheck): string[] {
   }
   if (typeof value === "string") {
     // eslint-disable-next-line no-control-regex
-    if (/[^\S ]|[\u0000-\u001F\u007F]/.test(value.trim())) {
-      problems.push(`(g) accepted ${JSON.stringify(value)}, which has whitespace other than U+0020, or a control character (G-05)`);
+    if (/[^\S ]|[\u0000-\u001F\u007F-\u009F]/.test(value.trim())) {
+      problems.push(`(g) accepted ${JSON.stringify(value)}, which has whitespace other than U+0020, or a C0 or C1 control character (G-05, §5.1)`);
     }
     if (hasInvisibleFormatting(value.trim())) {
       problems.push(`(h) accepted ${JSON.stringify(value)}, which has a default-ignorable character (N-4, N-14)`);
@@ -272,6 +272,8 @@ export const URL_FUZZ_TOKENS: readonly string[] = [
   "\u2028",
   "\uFEFF",
   ZWSP,
+  String.fromCharCode(0x85),
+  String.fromCharCode(0x9b),
   RLO,
   String.fromCharCode(0xad),
   String.fromCharCode(0x2066),
