@@ -50,7 +50,7 @@ Each fact is marked as documented on Microsoft Learn **[D]**, proved by an earli
 
 - **URL column type** **[D]**: the manifest type is `SingleLine.URL` ([property element](https://learn.microsoft.com/power-apps/developer/component-framework/manifest-schema-reference/property)).
 - **Input properties bound to a column** **[D]**: in the form designer, an input property can take a **static value** or be **bound to a table column**. That's how one *Display text* property covers both sources. ChoiceCounts relies on the same pattern for its `recordId` (its VERIFY C-1).
-  - **VERIFY L-1**: the form designer offers *Bind to table column* for a `SingleLine.Text` input on a URL field control. Bound values arrive in `updateView` and change when the bound column changes on the form (typed, business rule, script). Check whether the bound column has to be on the form as well. Check what a bound input reports when the user can't read the column under field security.
+  - **VERIFY L-1**: the form designer offers *Bind to table column* for a `SingleLine.Text` input on a URL field control. Bound values arrive in `updateView` and change when the bound column changes on the form (typed, business rule, script). Check whether the bound column has to be on the form as well. Check what a bound input reports when the user can't read the column under field security. Find how `index.ts` can tell a *Display text* bound to a column from a static or unset one (for example `attributes.LogicalName` on the bound property), so the "no text configured" warning (§5.1) isn't logged for a blank column. The contract's `RawProperties.displayTextBound` carries the answer.
 - **Reading a web resource** **[R]**: `context.webAPI.retrieveMultipleRecords("webresource", …)` works from a PCF control, and the Basic User role has `prvReadWebResource` at Global depth (GridFormatter `docs/decisions.md` V10). `content` is Base64 of the file's bytes (GridFormatter's `engine/webResource.ts`).
   - **VERIFY L-2**: the same query returns Style Sheet (CSS, `webresourcetype` 2) and Vector format (SVG, `webresourcetype` 11) resources. Check whether it returns the published content or the latest saved, unpublished content.
 - **Web resource types** **[D]**: 2 = Style Sheet (CSS), 11 = Vector format (SVG) ([WebResource table](https://learn.microsoft.com/power-apps/developer/data-platform/reference/entities/webresource)).
@@ -180,7 +180,7 @@ All in `logic/webResource.ts` (pure, testable) and a small store (`data.ts`) wit
   - Exactly one row is returned.
   - `webresourcetype` is 2 for the CSS and 11 for the icon. A PNG or a JavaScript file named in the wrong property is rejected.
   - The content is non-empty and at most 100 KB once decoded.
-  - An SVG's decoded text starts (after an optional BOM, XML declaration and whitespace) with `<svg`.
+  - An SVG's decoded text begins with an `<svg` element. Before it, it may have a BOM, whitespace, an XML declaration, comments and a DOCTYPE, which design tools often write.
 - **Decoding:** Base64 to UTF-8, dropping a BOM, as GridFormatter does. **Move GridFormatter's decoder into `@wb-pcf/shared`** (with its 100% coverage) rather than copying it.
 - **Icon, Match text colour:** a `<span class="linkbutton__icon linkbutton__icon--mask">` whose inline style is `mask-image: url("data:image/svg+xml;base64,<content>")` and `background-color: currentColor`, with the mask centred, `contain`-sized and not repeated. Base64 content goes straight into the data URI, so nothing is decoded for drawing.
 - **Icon, Original colours:** an `<img class="linkbutton__icon linkbutton__icon--image" src="data:image/svg+xml;base64,<content>" alt="" aria-hidden="true">`.
@@ -287,13 +287,16 @@ controls/LinkButton/
 │   ├── LinkButtonControl.tsx    # state, editing, focus
 │   ├── LinkButtonView.tsx       # rendering
 │   ├── LinkButton.css           # defaults in @layer linkbutton-defaults
-│   ├── data.ts                  # web resource store (module-scope cache)
+│   ├── data.ts                  # web resource store (module-scope cache)        [contract]
 │   └── logic/
-│       ├── config.ts            # property parsing and validation
-│       ├── url.ts               # normalise, classify, validate edits
-│       ├── display.ts           # state resolution (§5.1, §5.8)
-│       ├── webResource.ts       # query, checks, SVG sniff
-│       └── stylesheet.ts        # @import strip, @scope wrap
+│       ├── types.ts             # shared types                                   [contract]
+│       ├── config.ts            # property parsing and validation                [contract]
+│       ├── url.ts               # normalise, classify, validate edits            [contract]
+│       ├── display.ts           # state resolution (§5.1, §5.8)                   [contract]
+│       ├── webResource.ts       # query, checks, SVG sniff                       [contract]
+│       ├── stylesheet.ts        # @import strip, @scope wrap                     [contract]
+│       ├── warnings.ts          # one console.warn per cause per page            [contract]
+│       └── notImplemented.ts    # stub helper; delete once nothing uses it
 ├── tests/
 ├── examples/
 │   ├── linkbutton.link.example.css    # required deliverable (§7.4)
@@ -424,6 +427,24 @@ Each file must:
 - **Open with a comment block** saying which mode the file is for, which properties to set, the classes it uses, and how to change colours, radius and padding. Comment each rule briefly, because makers who don't write CSS often will edit it.
 
 The control's README shows both files, with light- and dark-mode screenshots of each from the dev test (§7.3), and states that the example files are the supported starting point for project stylesheets.
+
+### 7.5 Code contract and independent tests
+
+The tests are written by a **separate agent** that never sees the implementation, so that they test what the requirements say rather than what the code happens to do. The two sides share only this document and the **code contract**.
+
+- **The contract** is the exported names, signatures, types, constants and TSDoc of the files marked *[contract]* in §7.1. They were committed with stub bodies that throw "not implemented". The TSDoc on each function is the precise behaviour the tests rely on. Where it's more specific than §5, it's part of the requirements.
+- **Changing the contract needs the product owner's sign-off.** That covers a rename, a new or removed export, a changed type, or a changed documented behaviour. Implementing the stub bodies doesn't need sign-off.
+- **The test agent:**
+  - It works in its own git worktree, from the commit that added the contract, so the implementation isn't there to read.
+  - It writes a test plan first, from this document and the contract, and the product owner reviews the plan. The test list in §7.2 is a minimum, not the plan.
+  - It writes adversarial tests: malicious and malformed input, boundaries, unexpected platform values, not only the documented cases.
+  - Its tests go in `controls/LinkButton/tests/` and import only contract exports.
+- **The implementing agent:**
+  - It implements the contract until the tests pass, and **never edits, skips or deletes a test.**
+  - If it believes a test contradicts this document, it stops and reports the test and the section to the product owner, who decides. The test agent then makes any change.
+  - It sets the Jest coverage thresholds to 100% for `logic/` once the code exists, as ChoiceCounts does.
+- **Checking the tests:** when everything passes, a third fresh agent seeds deliberate faults into a copy of the implementation, about 20 of them, each a plausible bug against a specific requirement. It reports which faults the tests miss. Missed faults go back to the test agent. Mutation-testing packages such as Stryker would need approval, so this is done by hand.
+- **Not covered by these tests:** the React view, `index.ts` and the platform behaviour. Those are checked by the dev test matrix (§7.3) and the VERIFY spikes. Testing React components would need packages such as jsdom or Testing Library, which need approval.
 
 ---
 
