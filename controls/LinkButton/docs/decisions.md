@@ -22,6 +22,8 @@ The platform unknowns in the [requirements](requirements.md) §3 (VERIFY L-1 to 
 
 **The product owner reports the link and the button working as expected** (14 Dec 2026). The rest of the §7.3 matrix is still to be run and recorded here.
 
+**0.1.1 imported** the same day (unmanaged, over 0.1.0), with the `url(…)` and C1 fixes and Escape clearing the empty edit box. The form placements are unchanged. The §7.3 matrix should be run on 0.1.1.
+
 ## L-1: binding Display text to a column
 
 **Runtime: confirmed.** With *Display text* bound to `wbsuper_imanageworkspacename` in the form XML, the link shows the workspace name.

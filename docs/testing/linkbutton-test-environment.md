@@ -62,7 +62,7 @@ The SharePoint addresses point at `ggregg.sharepoint.com/sites/test`, where thos
 - **iManage URL** (labelled "iManage"), with LinkButton;
 - **Document URL** (labelled "Document"), with LinkButton.
 
-LinkButton is set for web, tablet and phone, with the settings in the table below. Re-running the script restores them. Deployed in `LowCode` on 14 Dec 2026, with `WBLinkButton` 0.1.0 unmanaged.
+LinkButton is set for web, tablet and phone, with the settings in the table below. Re-running the script restores them. Deployed in `LowCode` on 14 Dec 2026, with `WBLinkButton` 0.1.0 unmanaged, then updated to 0.1.1 the same day.
 
 To do the same in the form designer, which is the designer half of VERIFY L-1:
 
