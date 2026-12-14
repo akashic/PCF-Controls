@@ -491,12 +491,6 @@ describe("prepareStylesheet: unquoted url(…) is one token (CSS Syntax §4.3.6;
     expect(prepare(css)).toStrictEqual({ css: wrap(css), removedImports: 0 });
   });
 
-  test.each([
-    ['.a{b:url(")} } .c{}', '.a{b:url(")}  .c{}'],
-    [".a{b:url(')} } .c{}", ".a{b:url(')}  .c{}"],
-  ])("CSS-044: a quote inside an unquoted url doesn't start a string: %j", (css, expected) => {
-    expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: 0 });
-  });
 
   test.each([
     ["url({)} a{color:red}", "url({) a{color:red}"],
@@ -515,6 +509,20 @@ describe("prepareStylesheet: unquoted url(…) is one token (CSS Syntax §4.3.6;
     ['url("{)") } a{}', 'url("{)")  a{}'],
   ])("CSS-046: url(\"…\") and url('…') are a function with a string: %j", (css, expected) => {
     expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: 0 });
+  });
+
+  // CSS Syntax §4.3.4: a quote straight after url( and optional whitespace starts a string,
+  // which here runs to the end of the text, so neither } is structure.
+  test.each(['.a{b:url(")} } .c{}', ".a{b:url(')} } .c{}", '.a{b:url(  ")} } .c{}', ".a{b:url(  ')} } .c{}"])(
+    "CSS-046: a quote right after url( starts a string to the end of the text: %j",
+    (css) => {
+      expect(prepare(css)).toStrictEqual({ css: wrap(css), removedImports: 0 });
+    },
+  );
+
+  test("CSS-046: the test's reader agrees", () => {
+    expect(minDepth('.a{b:url(")} } .c{}')).toBe(0);
+    expect(minDepth('.a{b:url(a")} } .c{}')).toBe(-1);
   });
 
   test.each([
@@ -548,6 +556,20 @@ describe("prepareStylesheet: unquoted url(…) is one token (CSS Syntax §4.3.6;
     ['x{b:url("@import")}', 'x{b:url("")}', 1],
   ])("CSS-049: @import text inside a url is removed and counted (N-2, N-8): %j", (css, expected, count) => {
     expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: count });
+  });
+
+  // N-1: a backslash before a line break, or at the end of the text, isn't an escape.
+  // N-5: an @import block that never closes runs to the end of the text.
+  test.each([
+    ["@import x {a\\\n}} .c{}", " .c{}"],
+    ["@import x {a\\\n} .c{}", " .c{}"],
+    ["@import x {a\\}} .c{}", " .c{}"],
+    ["@import x {\\", ""],
+    [".c{} @import x {\\", ".c{} "],
+    ["@import x {a\\\n", ""],
+    ["@import x\\", ""],
+  ])("CSS-052: a backslash before a line break or at the end, inside an @import: %j", (css, expected) => {
+    expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: 1 });
   });
 
   test("CSS-050: the test's reader follows the url-token rules", () => {
