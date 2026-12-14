@@ -1,4 +1,3 @@
-import { notImplemented } from "./notImplemented";
 import type { Warning } from "./types";
 
 /**
@@ -11,5 +10,10 @@ import type { Warning } from "./types";
  * `warning.key`, and does nothing for that key afterwards. Each warner has its own memory.
  */
 export function createWarner(log: (message: string) => void): (warning: Warning) => void {
-  return notImplemented("createWarner");
+  const seen = new Set<string>();
+  return (warning: Warning): void => {
+    if (seen.has(warning.key)) return;
+    seen.add(warning.key);
+    log(warning.message);
+  };
 }

@@ -13,7 +13,7 @@ This README is the standard for building and shipping a WB control or plug-in: c
 | GridFormatter | Power Apps grid customizer (views and subgrids) | `WBGridFormatter` | `wb_Controls.GridFormatter` | In development | [README](controls/GridFormatter/README.md) |
 | RagChoice | Field control (single-select choice) | `WBRagChoice` | `wb_Controls.RagChoice` | In development | [README](controls/RagChoice/README.md) |
 | ChoiceCounts | Field control (counts of related rows per choice option) | `WBChoiceCounts` | `wb_Controls.ChoiceCounts` | Released 0.1.4 (UAT pending) | [README](controls/ChoiceCounts/README.md), [deployment guide](controls/ChoiceCounts/docs/william-buck-deployment-guide.md) |
-| LinkButton | Field control (URL column shown as a styled link or button, with an icon) | `WBLinkButton` | `wb_Controls.LinkButton` | Scaffolded | [requirements](controls/LinkButton/docs/requirements.md) |
+| LinkButton | Field control (URL column shown as a styled link or button, with an icon) | `WBLinkButton` | `wb_Controls.LinkButton` | In development (built; tests pending) | [README](controls/LinkButton/README.md), [requirements](controls/LinkButton/docs/requirements.md), [user guide](controls/LinkButton/docs/user-guide.md), [runbook](controls/LinkButton/docs/runbook.md) |
 
 Update this table when a control is added, released or retired.
 

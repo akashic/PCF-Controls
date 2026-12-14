@@ -1,0 +1,118 @@
+/*
+ * LinkButton: William Buck BUTTON styles (example)
+ * ================================================
+ *
+ * For:      LinkButton placements with  Display as = Button.
+ * Use:      copy this file, unchanged, into a Style Sheet (CSS) web resource in your
+ *           project's solution, e.g. <prefix>_LinkButton.button.css. Set the control's
+ *           "CSS web resource" property to that full name.
+ * Variant:  leave "Style class" blank for an outline button, or type  primary  for a
+ *           solid William Buck blue button with white text and a gold bottom edge.
+ *
+ * How it works
+ * - The control wraps this whole file in  @scope (.linkbutton) { ... } , so these rules
+ *   can only ever style LinkButton, never the rest of the form. ":scope" below is the
+ *   control's root element.
+ * - Rules here always win over the control's built-in look; no priority flags are needed.
+ * - Every rule is limited to  .linkbutton--button , so this file can be combined with
+ *   the link example in one web resource without clashing.
+ * - The button is as wide as its text and icon. To give it a fixed or minimum width,
+ *   add a variant, e.g.  :scope.linkbutton--button.wide .linkbutton__anchor { min-width: 200px; }
+ * - Classes used (see the user guide's class reference): linkbutton--button,
+ *   linkbutton__anchor, linkbutton__text, linkbutton__icon.
+ *
+ * To rebrand, change only the colours in the first rule. Keep text contrast at 4.5:1
+ * or more against the background, in light and dark mode.
+ */
+
+/* William Buck colours (williambuck.com). Change these lines to rebrand. */
+:scope.linkbutton--button {
+  --linkbutton-brand: #0067b1;         /* William Buck blue: border and text; fill of "primary"  */
+  --linkbutton-brand-hover: #00528e;   /* darker blue for hover (white on it: 8.1:1)              */
+  --linkbutton-brand-pressed: #004373; /* darker still while pressed (white on it: 10.2:1)        */
+  --linkbutton-brand-dark: #4b98db;    /* William Buck light blue: outline text and border in
+                                          dark mode, 4.72:1 on the dark background               */
+  --linkbutton-accent: #ffb941;        /* William Buck gold: the bottom edge of "primary" only    */
+  --linkbutton-radius: 4px;
+}
+
+/* Outline button (the default): neutral background, brand border and text. */
+:scope.linkbutton--button .linkbutton__anchor {
+  min-height: 32px;
+  padding: 5px 14px;
+  border: 1px solid var(--linkbutton-brand);
+  border: 1px solid light-dark(var(--linkbutton-brand), var(--linkbutton-brand-dark));
+  border-radius: var(--linkbutton-radius);
+  background-color: var(--colorNeutralBackground1, #ffffff);
+  color: var(--linkbutton-brand);
+  /* Dark mode (VERIFY L-3: how the app signals it): light blue text, 4.72:1. */
+  color: light-dark(var(--linkbutton-brand), var(--linkbutton-brand-dark));
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* Hover and pressed: a light neutral fill and a darker blue (7.4:1 or more), plus an underline.
+   In dark mode the fill stays dark: the light blue on Fluent's dark hover fill would be only
+   3.5:1, so there the underline alone shows hover. */
+:scope.linkbutton--button .linkbutton__anchor:hover {
+  background-color: var(--colorNeutralBackground1Hover, #f5f5f5);
+  background-color: light-dark(var(--colorNeutralBackground1Hover, #f5f5f5), var(--colorNeutralBackground1, #292929));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  border-color: var(--linkbutton-brand-hover);
+  border-color: light-dark(var(--linkbutton-brand-hover), var(--linkbutton-brand-dark));
+  color: var(--linkbutton-brand-hover);
+  color: light-dark(var(--linkbutton-brand-hover), var(--linkbutton-brand-dark));
+}
+
+:scope.linkbutton--button .linkbutton__anchor:active {
+  background-color: var(--colorNeutralBackground1Pressed, #e0e0e0);
+  background-color: light-dark(var(--colorNeutralBackground1Pressed, #e0e0e0), var(--colorNeutralBackground1, #292929));
+  border-color: var(--linkbutton-brand-pressed);
+  border-color: light-dark(var(--linkbutton-brand-pressed), var(--linkbutton-brand-dark));
+  color: var(--linkbutton-brand-pressed);
+  color: light-dark(var(--linkbutton-brand-pressed), var(--linkbutton-brand-dark));
+}
+
+/* Keyboard focus: a clear outline outside the button. Never remove it. */
+:scope.linkbutton--button .linkbutton__anchor:focus-visible {
+  outline: 2px solid var(--linkbutton-brand);
+  outline: 2px solid light-dark(var(--linkbutton-brand), var(--linkbutton-brand-dark));
+  outline-offset: 2px;
+}
+
+/* The icon: inside the button at its right-hand end, 16px, in the button's text colour. */
+:scope.linkbutton--button .linkbutton__icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* Variant "primary": solid William Buck blue, white text (5.87:1), gold bottom edge.
+   White on blue passes in light and dark mode, so it doesn't change in dark mode. */
+:scope.linkbutton--button.primary .linkbutton__anchor {
+  border-color: var(--linkbutton-brand);
+  border-bottom: 3px solid var(--linkbutton-accent);
+  background-color: var(--linkbutton-brand);
+  color: #ffffff;
+}
+
+:scope.linkbutton--button.primary .linkbutton__anchor:hover {
+  text-decoration: none;
+  border-color: var(--linkbutton-brand-hover);
+  border-bottom-color: var(--linkbutton-accent);
+  background-color: var(--linkbutton-brand-hover);
+  color: #ffffff;
+}
+
+:scope.linkbutton--button.primary .linkbutton__anchor:active {
+  border-color: var(--linkbutton-brand-pressed);
+  border-bottom-color: var(--linkbutton-accent);
+  background-color: var(--linkbutton-brand-pressed);
+  color: #ffffff;
+}
+
+/* The gold edge is decoration; the focus outline uses the blue, which shows against white. */
+:scope.linkbutton--button.primary .linkbutton__anchor:focus-visible {
+  outline: 2px solid var(--linkbutton-brand);
+  outline-offset: 2px;
+}

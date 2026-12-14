@@ -127,6 +127,7 @@ Input: the URL raw value and its `security`, `displayText`, `fallbackText`, `dis
 2. **URL empty** (null or whitespace): show a muted `—`, or the edit box if the field is editable (§5.3).
 3. **Normalise the URL** (`logic/url.ts`):
    - Trim it.
+   - If what's left contains a tab, a line break, any other whitespace except the plain space (U+0020, e.g. U+00A0), a control character, or an invisible character, the state is **unsafe**. "Invisible" means Unicode's *Default_Ignorable_Code_Point* set: zero-width characters, bidirectional marks and controls such as the right-to-left override, the soft hyphen, variation selectors, Hangul fillers, tag characters and a BOM inside the value (amendments N-4 and N-14, 14 Dec 2026). A BOM at either end is trimmed off like a space (N-13). Plain spaces are allowed, as in `tel:+61 3 9600 4000`, a `mailto:` subject or an Office link to `My Doc.docx` (amendment, 14 Dec 2026). A space can't hide a scheme, because a scheme can't contain one.
    - If it starts with a single `/` (and not `//`), it's an app-relative path, which isn't allowed: the state is **unsafe**.
    - If it starts with `//`, prefix `https:`.
    - If it has no scheme (no match for `^[A-Za-z][A-Za-z0-9+.-]*:`), prefix `https://`.
@@ -134,7 +135,8 @@ Input: the URL raw value and its `security`, `displayText`, `fallbackText`, `dis
    - **The allow-list**, compared case-insensitively:
      - `http` and `https`: **web** links.
      - `mailto`, `tel` and `msteams`: **app** links.
-     - `ms-word`, `ms-excel` and `ms-powerpoint`: **app** links, but only if the document address they carry is itself `http` or `https`. These Office URI schemes take the form `ms-word:ofe|u|https://…` or the short form `ms-word:https://…`. So `ms-word:ofe|u|javascript:…` is **unsafe**.
+     - `ms-word`, `ms-excel` and `ms-powerpoint`: **app** links, but only if the document address they carry is itself `http` or `https`. These Office URI schemes take the form `ms-word:ofe|u|https://…` (open for editing), `ms-word:ofv|u|https://…` (open read-only), or the short form `ms-word:https://…`. The command (`ofe`, `ofv`) is accepted in any case. The carried address mustn't contain `|`, which Office reads as a parameter separator (a `|s|` save folder would be a second, unchecked address); a real address encodes it as `%7C`. So `ms-word:ofe|u|javascript:…` is **unsafe**. The `nft` command (new document from a template, `ms-word:nft|u|<template>|s|<save folder>`) isn't accepted and shows as plain text (amendment, 14 Dec 2026, from fault seeding).
+   - **The `href` is the browser-normalised address,** `new URL(<value with any prefix>).href`: scheme lower-cased, host in punycode, spaces in a web address percent-encoded (amendment, 14 Dec 2026). So the address rendered is exactly the one that was checked. For an Office link, the carried address must be `http` or `https` both before and after normalising.
    - The stored value is never changed by normalising. Only the `href` uses the normalised form.
 4. **Display text:** the first non-blank of `displayText` (trimmed) and `fallbackText` (trimmed). A `displayText` bound to a column the user can't read counts as blank (VERIFY L-1).
    - **If both are blank, the state is no text:** show a muted `—` and no link, even though the URL has a value. The edit button still shows when the field is editable, so the URL can still be changed.
@@ -178,11 +180,12 @@ All in `logic/webResource.ts` (pure, testable) and a small store (`data.ts`) wit
 - **One request per name per page:** cache the promise in a module-scope `Map` keyed by the lower-cased name. Several LinkButtons on one form, or one stylesheet used by several of them, make one request. Use a timeout, as GridFormatter's `withTimeout` does.
 - **Checks before use, each failing soft with one `console.warn` naming the web resource:**
   - Exactly one row is returned.
-  - `webresourcetype` is 2 for the CSS and 11 for the icon. A PNG or a JavaScript file named in the wrong property is rejected.
+  - A row that isn't an object (a broken host or proxy, never real Dataverse) is **not found** (amendment N-11, 14 Dec 2026).
+  - `webresourcetype` is the number 2 for the CSS and 11 for the icon, as the Web API returns it; a string such as `"2"` is rejected (amendment, 14 Dec 2026). A PNG or a JavaScript file named in the wrong property is rejected.
   - The content is non-empty and at most 100 KB once decoded.
   - An SVG's decoded text begins with an `<svg` element. Before it, it may have a BOM, whitespace, an XML declaration, comments and a DOCTYPE, which design tools often write.
 - **Decoding:** Base64 to UTF-8, dropping a BOM, as GridFormatter does. **Move GridFormatter's decoder into `@wb-pcf/shared`** (with its 100% coverage) rather than copying it.
-- **Icon, Match text colour:** a `<span class="linkbutton__icon linkbutton__icon--mask">` whose inline style is `mask-image: url("data:image/svg+xml;base64,<content>")` and `background-color: currentColor`, with the mask centred, `contain`-sized and not repeated. Base64 content goes straight into the data URI, so nothing is decoded for drawing.
+- **Icon, Match text colour:** a `<span class="linkbutton__icon linkbutton__icon--mask">` whose inline style is `mask-image: url("data:image/svg+xml;base64,<content>")` and `background-color: currentColor`, with the mask centred, `contain`-sized and not repeated. Base64 content goes into the data URI with any whitespace removed (amendment, 14 Dec 2026), so it's clean inside CSS `url()` and `<img src>`; nothing is decoded for drawing.
 - **Icon, Original colours:** an `<img class="linkbutton__icon linkbutton__icon--image" src="data:image/svg+xml;base64,<content>" alt="" aria-hidden="true">`.
 - **Never** put SVG markup into the DOM (`dangerouslySetInnerHTML`, `innerHTML`, `<object>`, `<embed>` or `<iframe>`). An `<img>` or a mask never runs script in the file, so no sanitiser or new package is needed.
 
@@ -201,7 +204,18 @@ All in `logic/webResource.ts` (pure, testable) and a small store (`data.ts`) wit
   - A visible focus outline in both modes, from Fluent's stroke tokens.
 - **The project's CSS** is injected once per web resource name into `document.head` as `<style data-linkbutton-css="<name>">`, and stays for the page's life. It isn't removed when a control is destroyed, because other instances may share it.
   - **Scoping:** the control wraps the file's text in `@scope (.linkbutton) { … }`, so a careless rule such as `a { color: red }` can't restyle the rest of the form.
-  - **`@import`:** lines starting with `@import` are removed, with a warning, so a stylesheet can't pull in other files.
+  - **Reading the CSS** follows the CSS tokenizer (amendment N-1, 14 Dec 2026): a backslash escapes the next character inside and outside strings, so `\}` isn't a brace and `\;` doesn't end a rule; an unescaped line break (LF, CR or form feed) ends a string; at-rule names are decoded, so `@\69mport` is `@import`.
+  - **Unmatched `}`:** a closing brace outside strings and comments that closes nothing is removed, so a stray `}` can't close `@scope` early and let later rules style the whole form (amendment, 14 Dec 2026).
+  - **`@import`:** every `@import` rule is removed, with a warning, so a stylesheet can't pull in other files. A rule runs to its `;`, or to the end of a `{…}` block that comes first, as CSS reads it. Amendments of 14 Dec 2026:
+    - A `{…}` block that never closes takes the rest of the file with it (N-5), as the browser would.
+    - A stray `}` ends the rule, and is then removed as unmatched, so `@import url(x) } .b{}` keeps `.b{}` (N-7).
+    - An `@import` inside a block is removed and counted too (N-6).
+    - The text `@import` inside comments and strings is removed as well (N-2), and counted.
+    - Removal repeats until no `@import` text is left, even where removing one piece joins the text around it into a new `@import` (N-8).
+    - A comment that opens inside an `@import` and never closes is part of it, so the `@import` runs to the end of the file (N-10).
+    - A backslash before a line break isn't an escape (N-1), so `@imp\` + line break + `ort …` is the harmless `@imp` to a browser and is kept as written (N-9).
+    - An at-rule whose name only starts with "import", such as `@imports` or `@import-foo`, isn't an `@import`: a browser ignores it, so it's kept as written (N-12).
+    - `@import` text inside a removed `@import` rule goes with the rule and isn't counted again: `@import "@import";` counts one (N-15).
   - **Unsupported at-rules:** if VERIFY L-3 shows that `@scope` breaks at-rules such as `@keyframes` or `@font-face`, document that they aren't supported. Don't try to parse the CSS.
 - **The class contract** is the public interface for project stylesheets. Document it in the control's README and keep it stable. Renaming a class is a breaking change (major version).
 
@@ -316,7 +330,7 @@ controls/LinkButton/
   - Scheme case: `HTTPS:` and `MS-WORD:` are allowed.
   - Rejected: app-relative `/…`.
   - Rejected: `javascript:` (including mixed case, leading whitespace and encoded forms), `data:`, `vbscript:`, `file:`.
-  - Unparseable values, and whitespace inside a URL.
+  - Unparseable values, and tabs, line breaks, other non-space whitespace and control characters inside a URL. Plain spaces are accepted.
   - A typed value is stored as typed, and only the `href` is normalised.
 - **`display.ts`:**
   - Every §5.8 state.
@@ -446,11 +460,25 @@ The tests are written by a **separate agent** that never sees the implementation
 - **Checking the tests:** when everything passes, a third fresh agent seeds deliberate faults into a copy of the implementation, about 20 of them, each a plausible bug against a specific requirement. It reports which faults the tests miss. Missed faults go back to the test agent. Mutation-testing packages such as Stryker would need approval, so this is done by hand.
 - **Not covered by these tests:** the React view, `index.ts` and the platform behaviour. Those are checked by the dev test matrix (§7.3) and the VERIFY spikes. Testing React components would need packages such as jsdom or Testing Library, which need approval.
 
+### 7.6 Required deliverable: user documentation
+
+Two documents in `controls/LinkButton/docs/` are part of the control's definition of done. They were first written from this specification on 14 Dec 2026, before the build.
+
+| Document | For | Contents |
+|---|---|---|
+| [`runbook.md`](runbook.md) | Whoever deploys and configures the control | Prerequisites and names to check; creating the CSS and SVG web resources in the project's solution; importing `WBLinkButton`; placing and configuring the control on the SMSF Matter form; checks; other placements; changing the look; troubleshooting; limits; upgrades and rollback; a sign-off table per environment |
+| [`user-guide.md`](user-guide.md) | Makers and users | Every option and behaviour: link and button modes; where the text comes from and its fallbacks; icons and icon styles; width and truncation; every accepted and refused kind of link and what happens when it's selected; new tab and same tab; editing; every state; read-only and security behaviour; styling layers, the William Buck example stylesheets and the class reference; keyboard and screen readers; devices; a property reference; recipes; what the control doesn't do |
+
+The building agent must keep them true to the control:
+- **Behaviour changes:** update both documents in the same pull request as any change to behaviour, properties, class names or messages.
+- **After the VERIFY spikes:** replace each **(VERIFY L-n)** marker with what was found, and add light- and dark-mode screenshots of each mode, icon style and state. Put the screenshots in `docs/images/`.
+- **README:** the control's `README.md` links to both documents. The repo `README.md` catalogue row links to them.
+
 ---
 
 ## 8. First use: `supsmsftracker` (`wbsuper`)
 
-What the project does, in its own solution and repo. This is not part of `WBLinkButton` (ADR-0001, ADR-0005):
+What the project does, in its own solution and repo. This is not part of `WBLinkButton` (ADR-0001, ADR-0005). The step-by-step version, with checks, troubleshooting and sign-off, is the [runbook](runbook.md).
 
 1. **Import `WBLinkButton` first.** Use the unmanaged solution in dev and the managed one from the GitHub Release in UAT and prod, then import `supsmsftracker`.
 2. **Create the web resources in `supsmsftracker`**, so they get the `wbsuper_` prefix. Use plain file-style names with no `/`, as ADR-0005 recommends:
@@ -507,6 +535,44 @@ Answered on 14 December 2026, and built into the sections above:
 | Example stylesheet colours | William Buck brand colours, confirmed on williambuck.com: blue `#0067B1`, light blue `#4B98DB` (dark-mode links only), gold `#FFB941` (decoration only), plus derived hover and pressed shades (§7.4) |
 | Icon for the SMSF Matter link | External-link icon, *Match text colour* (§8) |
 | First column | `wbsuper_imanageurl` as a *Link*, its text bound to `wbsuper_imanageworkspacename` (§8) |
+
+**Amendments, 14 December 2026** (from the independent test plan's gaps G-01, G-05, G-17, G-19 and G-24):
+
+| Question | Answer |
+|---|---|
+| Unmatched `}` in project CSS | Removed, so CSS can't escape `@scope` (§5.6) |
+| Form of the `href` | Browser-normalised, `new URL(…).href` (§5.1) |
+| Spaces in a URL | Plain spaces allowed; other whitespace and control characters still refused (§5.1) |
+| `webresourcetype` | A number only (§5.5) |
+| Whitespace in an SVG's Base64 | Stripped from the data URI (§5.5) |
+
+**Amendments, 14 December 2026** (from the test agent's new questions N-1 to N-15):
+
+| Question | Answer |
+|---|---|
+| N-1: escapes and strings in project CSS | Follow the CSS tokenizer, inside and outside strings (§5.6) |
+| N-2: `@import` text in comments and strings | Removed anyway (§5.6) |
+| N-3: which URL parser is the reference | Node's `new URL()` for unit tests; the dev matrix records what browsers do with the `href` |
+| N-4: invisible formatting characters in a URL | Refused: the URL shows as plain text (§5.1) |
+| N-5: `@import` with a `{` that never closes | Everything after it is removed (§5.6) |
+| N-6: `@import` inside a block | Removed and counted in the warning (§5.6) |
+| N-7: stray `}` after an `@import` | It ends the `@import`, so the next rule survives (§5.6) |
+| N-8: `@import` text formed by a removal | Removed too: no `@import` text is ever left (§5.6) |
+| N-9: a backslash before a line break inside `@import` | Kept as written: a browser reads the harmless `@imp` (§5.6) |
+| N-10: an unclosed comment inside an `@import` | The `@import` runs to the end of the file (§5.6) |
+| N-11: a response row that isn't an object | `notFound` (§5.5) |
+| N-12: `@imports x;`, `@import-foo x;` | Kept as written: not an `@import` (§5.6) |
+| N-13: a BOM at the start or end of a URL | Trimmed off like a space (§5.1) |
+| N-14: other invisible characters | Every Unicode *Default_Ignorable_Code_Point* character is refused (§5.1) |
+| N-15: `@import` text inside a removed `@import` | Counted once, with its rule (§5.6) |
+
+**Amendments, 14 December 2026** (from fault seeding):
+
+| Question | Answer |
+|---|---|
+| Office `nft` links (new from a template, with a `\|s\|` save folder) | Refused: shown as plain text (§5.1) |
+| Case of the Office command (`OFE\|u\|…`) | Any case (§5.1) |
+| `\|` inside the address an Office link carries | Refused, so no `\|s\|` parameter can smuggle in an unchecked address; follows from refusing `nft` (§5.1) |
 
 Nothing is open. Any change from here on is an amendment: record it in the table above with its date, as the ChoiceCounts brief does.
 

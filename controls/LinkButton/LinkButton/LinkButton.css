@@ -1,14 +1,141 @@
 /*
  * LinkButton defaults (requirements docs/requirements.md §5.6).
- * Everything stays inside this layer: a project's CSS web resource isn't layered,
- * so its rules beat these whatever their specificity, with no !important.
- * Scaffold only: the link and button defaults arrive with the build.
+ *
+ * Everything is inside the linkbutton-defaults layer. A project's CSS web resource isn't
+ * layered, so any of its rules beats these whatever their specificity, with no !important.
+ * Colours are Fluent theme variables (set by the app's theme on the control's provider),
+ * with literal fallbacks, so the defaults follow the theme and dark mode.
  */
 @layer linkbutton-defaults {
+  /* The control hugs its content instead of stretching across the field. */
   .linkbutton {
     display: inline-flex;
     align-items: center;
+    gap: var(--spacingHorizontalXS, 4px);
     max-width: 100%;
     min-width: 0;
+    vertical-align: middle;
+    font-family: var(--fontFamilyBase, inherit);
+    font-size: var(--fontSizeBase300, 14px);
+    line-height: var(--lineHeightBase300, 20px);
+  }
+
+  .linkbutton__anchor {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacingHorizontalXS, 4px);
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    font: inherit;
+    color: var(--colorBrandForegroundLink, #115ea3);
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  /* Long text stays on one line and ends in an ellipsis; the tooltip shows it in full. */
+  .linkbutton__text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The icon always sits after the text and is never squeezed. */
+  .linkbutton__icon {
+    flex: none;
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+  }
+
+  .linkbutton__icon--mask {
+    background-color: currentColor;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-size: contain;
+    mask-size: contain;
+  }
+
+  .linkbutton__icon--image {
+    object-fit: contain;
+  }
+
+  /* Link mode */
+  .linkbutton--link .linkbutton__anchor:hover {
+    color: var(--colorBrandForegroundLinkHover, #0f548c);
+    text-decoration: underline;
+  }
+
+  .linkbutton--link .linkbutton__anchor:active {
+    color: var(--colorBrandForegroundLinkPressed, #0c3b5e);
+  }
+
+  /* Button mode: the Fluent secondary button, without its minimum width so a short label gives a short button. */
+  .linkbutton--button .linkbutton__anchor {
+    min-height: 32px;
+    padding: 5px var(--spacingHorizontalM, 12px);
+    border: var(--strokeWidthThin, 1px) solid var(--colorNeutralStroke1, #d1d1d1);
+    border-radius: var(--borderRadiusMedium, 4px);
+    background-color: var(--colorNeutralBackground1, #ffffff);
+    color: var(--colorNeutralForeground1, #242424);
+    font-weight: var(--fontWeightSemibold, 600);
+  }
+
+  .linkbutton--button .linkbutton__anchor:hover {
+    border-color: var(--colorNeutralStroke1Hover, #c7c7c7);
+    background-color: var(--colorNeutralBackground1Hover, #f5f5f5);
+    color: var(--colorNeutralForeground1Hover, #242424);
+  }
+
+  .linkbutton--button .linkbutton__anchor:active {
+    border-color: var(--colorNeutralStroke1Pressed, #b3b3b3);
+    background-color: var(--colorNeutralBackground1Pressed, #e0e0e0);
+    color: var(--colorNeutralForeground1Pressed, #242424);
+  }
+
+  .linkbutton--button .linkbutton__icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* A visible focus outline in both modes. */
+  .linkbutton__anchor:focus-visible {
+    outline: 2px solid var(--colorStrokeFocus2, #000000);
+    outline-offset: 2px;
+    border-radius: var(--borderRadiusMedium, 4px);
+  }
+
+  /* "—" and "***" */
+  .linkbutton__empty {
+    color: var(--colorNeutralForeground3, #616161);
+  }
+
+  /* A URL that isn't an accepted link, shown as text. */
+  .linkbutton__plain {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--colorNeutralForeground1, #242424);
+  }
+
+  /* The edit box takes the field's full width, like the standard control. */
+  .linkbutton--editing {
+    display: flex;
+    width: 100%;
+  }
+
+  .linkbutton__input {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  @media (forced-colors: active) {
+    .linkbutton__icon--mask {
+      background-color: LinkText;
+    }
   }
 }

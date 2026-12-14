@@ -1,5 +1,5 @@
-import { notImplemented } from "./notImplemented";
 import type { DisplayAs, OpenIn } from "./types";
+import { checkUrl } from "./url";
 
 /**
  * Working out what the control shows (requirements §5.1, §5.2, §5.8). Pure; never throws.
@@ -58,5 +58,37 @@ export type DisplayState =
  * `showEdit` equals `urlEditable`.
  */
 export function resolveDisplay(input: DisplayInput): DisplayState {
-  return notImplemented("resolveDisplay");
+  if (!input.urlReadable) return { kind: "notReadable" };
+  const showEdit = input.urlEditable;
+  if (input.editing && showEdit) return { kind: "editing" };
+
+  const url = typeof input.url === "string" ? input.url.trim() : "";
+  if (url === "") return showEdit ? { kind: "emptyEditable" } : { kind: "emptyReadOnly" };
+
+  const check = checkUrl(url);
+  if (!check.ok) return { kind: "unsafe", text: url, showEdit };
+
+  const text = firstNonBlank(input.displayText, input.fallbackText);
+  if (text === null) return { kind: "noText", showEdit };
+
+  const newTab = check.kind === "web" && input.openIn === "newTab";
+  return {
+    kind: "link",
+    mode: input.displayAs,
+    href: check.href,
+    text,
+    title: check.href,
+    target: newTab ? "_blank" : null,
+    rel: newTab ? "noopener noreferrer" : "noreferrer",
+    newTabNote: newTab,
+    showEdit,
+  };
+}
+
+/** The first value that's a non-blank string, trimmed, or null. */
+function firstNonBlank(...values: readonly unknown[]): string | null {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim() !== "") return value.trim();
+  }
+  return null;
 }

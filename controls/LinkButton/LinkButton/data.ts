@@ -1,6 +1,5 @@
-import { notImplemented } from "./logic/notImplemented";
 import type { WebResourceKind } from "./logic/types";
-import type { WebResourceResult } from "./logic/webResource";
+import { readWebResource, webResourceQuery, type WebResourceResult } from "./logic/webResource";
 
 /**
  * Loading web resources with a cache shared by every LinkButton on the page
@@ -38,5 +37,61 @@ export function createWebResourceStore(
   webAPI: WebApiLike | undefined,
   options?: { readonly timeoutMs?: number },
 ): WebResourceStore {
-  return notImplemented("createWebResourceStore");
+  const timeoutMs =
+    typeof options?.timeoutMs === "number" && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : REQUEST_TIMEOUT_MS;
+  const requests = new Map<string, Promise<Response>>();
+
+  const request = (name: string): Promise<Response> => {
+    if (!webAPI) return Promise.resolve({ ok: false, problem: "requestFailed", detail: "the Web API isn't available here" });
+    let pending: Promise<unknown>;
+    try {
+      pending = Promise.resolve(webAPI.retrieveMultipleRecords("webresource", webResourceQuery(name)));
+    } catch (error) {
+      return Promise.resolve({ ok: false, problem: "requestFailed", detail: describeError(error) });
+    }
+    return new Promise<Response>((resolve) => {
+      const timer = setTimeout(() => resolve({ ok: false, problem: "timeout", detail: `no response after ${timeoutMs} ms` }), timeoutMs);
+      const settle = async (): Promise<void> => {
+        try {
+          resolve({ ok: true, response: await pending });
+        } catch (error) {
+          resolve({ ok: false, problem: "requestFailed", detail: describeError(error) });
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+      void settle();
+    });
+  };
+
+  return {
+    load(name: string, kind: WebResourceKind): Promise<WebResourceResult> {
+      const key = name.toLowerCase();
+      let pending = requests.get(key);
+      if (!pending) {
+        pending = request(name);
+        requests.set(key, pending);
+      }
+      return pending.then((outcome) => {
+        if (outcome.ok) return readWebResource(outcome.response, name, kind);
+        const label = kind === "css" ? "CSS" : "Icon";
+        return { ok: false, name, problem: outcome.problem, message: `${label} web resource "${name}" couldn't be loaded: ${outcome.detail}.` };
+      });
+    },
+  };
+}
+
+/** What one request produced, cached per name. */
+type Response =
+  | { readonly ok: true; readonly response: unknown }
+  | { readonly ok: false; readonly problem: "requestFailed" | "timeout"; readonly detail: string };
+
+/** The error's message, or a fallback when reading it throws (a hostile getter, a revoked proxy). Never throws. */
+function describeError(error: unknown): string {
+  try {
+    const message = typeof error === "object" && error !== null ? (error as { message?: unknown }).message : undefined;
+    return typeof message === "string" ? message : String(error);
+  } catch {
+    return "unknown error";
+  }
 }
