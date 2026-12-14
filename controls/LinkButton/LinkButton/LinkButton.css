@@ -1,0 +1,14 @@
+/*
+ * LinkButton defaults (requirements docs/requirements.md §5.6).
+ * Everything stays inside this layer: a project's CSS web resource isn't layered,
+ * so its rules beat these whatever their specificity, with no !important.
+ * Scaffold only: the link and button defaults arrive with the build.
+ */
+@layer linkbutton-defaults {
+  .linkbutton {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    min-width: 0;
+  }
+}

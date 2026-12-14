@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<manifest>
+  <control namespace="Controls" constructor="LinkButton" version="0.1.0"
+           display-name-key="Link button" description-key="Shows a URL column as a styled link or button, with text from a column or a static value and an optional icon"
+           control-type="virtual">
+    <!-- No external services: declaring one would make the control premium-licensed. -->
+    <external-service-usage enabled="false">
+    </external-service-usage>
+    <!-- Requirements docs/requirements.md §4. -->
+    <property name="url" display-name-key="URL"
+              description-key="The URL column to show as a link or button"
+              of-type="SingleLine.URL" usage="bound" required="true" />
+    <property name="displayText" display-name-key="Display text"
+              description-key="Text to show. Bind to a text column or type a static value. Blank shows the fallback text."
+              of-type="SingleLine.Text" usage="input" />
+    <property name="fallbackText" display-name-key="Fallback text"
+              description-key="Text to show when Display text is blank. If both are blank, the control shows a dash."
+              of-type="SingleLine.Text" usage="input" />
+    <property name="displayAs" display-name-key="Display as"
+              description-key="Show the URL as a link or as a button"
+              of-type="Enum" usage="input" default-value="0">
+      <value name="link" display-name-key="Link">0</value>
+      <value name="button" display-name-key="Button">1</value>
+    </property>
+    <property name="openIn" display-name-key="Open in"
+              description-key="Open web links in a new tab or in the same tab"
+              of-type="Enum" usage="input" default-value="0">
+      <value name="newTab" display-name-key="New tab">0</value>
+      <value name="sameTab" display-name-key="Same tab">1</value>
+    </property>
+    <property name="cssWebResource" display-name-key="CSS web resource"
+              description-key="Full name of a Style Sheet (CSS) web resource that styles the control. Optional."
+              of-type="SingleLine.Text" usage="input" />
+    <property name="styleClass" display-name-key="Style class"
+              description-key="Extra CSS class names for the control, separated by spaces. Optional."
+              of-type="SingleLine.Text" usage="input" />
+    <property name="iconWebResource" display-name-key="Icon web resource"
+              description-key="Full name of a Vector format (SVG) web resource shown after the text. Optional."
+              of-type="SingleLine.Text" usage="input" />
+    <property name="iconStyle" display-name-key="Icon style"
+              description-key="Match text colour draws a one-colour icon in the text colour. Original colours draws the SVG as it is."
+              of-type="Enum" usage="input" default-value="0">
+      <value name="matchText" display-name-key="Match text colour">0</value>
+      <value name="original" display-name-key="Original colours">1</value>
+    </property>
+    <resources>
+      <code path="index.ts" order="1" />
+      <!-- Defaults in @layer linkbutton-defaults, so a project stylesheet always overrides them (requirements §5.6). -->
+      <css path="LinkButton.css" order="1" />
+      <platform-library name="React" version="16.14.0" />
+      <!-- Declared Fluent 9 range is >=9.4.0 <=9.46.2: docs/research/fluent-platform-library-version.md. -->
+      <platform-library name="Fluent" version="9.46.2" />
+    </resources>
+    <feature-usage>
+      <!-- Reads the CSS and SVG web resources (requirements §5.5). -->
+      <uses-feature name="WebAPI" required="true" />
+    </feature-usage>
+  </control>
+</manifest>
