@@ -234,6 +234,168 @@ describe("prepareStylesheet: @import", () => {
   });
 });
 
+const isNewline = (ch: string | undefined): boolean => ch === "\n" || ch === "\r" || ch === "\f";
+const isNameStart = (ch: string | undefined): boolean => ch !== undefined && (/[A-Za-z_]/.test(ch) || ch.charCodeAt(0) >= 0x80);
+const isNameChar = (ch: string | undefined): boolean => isNameStart(ch) || (ch !== undefined && /[0-9-]/.test(ch));
+/** CSS Syntax §4.3.8: a backslash starts an escape unless a line break follows it. */
+const isValidEscape = (css: string, i: number): boolean => css[i] === "\\" && i + 1 < css.length && !isNewline(css[i + 1]);
+const startsIdent = (css: string, i: number): boolean =>
+  css[i] === "-" ? isNameStart(css[i + 1]) || css[i + 1] === "-" || isValidEscape(css, i + 1) : isNameStart(css[i]) || isValidEscape(css, i);
+
+/** CSS Syntax §4.3.7: decodes the escape whose backslash is just before `i`. Returns the character and the index after the escape. */
+function consumeEscape(css: string, i: number): [string, number] {
+  if (/[0-9A-Fa-f]/.test(css[i] ?? "")) {
+    let j = i;
+    while (j < css.length && j - i < 6 && /[0-9A-Fa-f]/.test(css[j])) {
+      j++;
+    }
+    const code = parseInt(css.slice(i, j), 16);
+    if (css[j] === "\r" && css[j + 1] === "\n") {
+      j += 2;
+    } else if (/[ \t\n\r\f]/.test(css[j] ?? "")) {
+      j++;
+    }
+    const replacement = String.fromCharCode(0xfffd);
+    return [code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? replacement : String.fromCodePoint(code), j];
+  }
+  return [css[i], i + 1];
+}
+
+/**
+ * The at-keyword names a browser reads in `css`, with escapes decoded (CSS Syntax §4.3),
+ * skipping comments and strings. Not a full tokenizer: enough to see whether an
+ * `@import` survives in any spelling.
+ */
+function browserAtKeywords(css: string): string[] {
+  const names: string[] = [];
+  let i = 0;
+  while (i < css.length) {
+    const ch = css[i];
+    if (ch === "/" && css[i + 1] === "*") {
+      const end = css.indexOf("*/", i + 2);
+      i = end === -1 ? css.length : end + 2;
+    } else if (ch === '"' || ch === "'") {
+      i++;
+      while (i < css.length && css[i] !== ch && !isNewline(css[i])) {
+        i += css[i] === "\\" ? 2 : 1;
+      }
+      i++;
+    } else if (ch === "\\") {
+      i += 2;
+    } else if (ch === "@" && startsIdent(css, i + 1)) {
+      let j = i + 1;
+      let name = "";
+      while (j < css.length) {
+        if (isNameChar(css[j])) {
+          name += css[j];
+          j++;
+        } else if (isValidEscape(css, j)) {
+          const [decoded, next] = consumeEscape(css, j + 1);
+          name += decoded;
+          j = next;
+        } else {
+          break;
+        }
+      }
+      names.push(name);
+      i = j;
+    } else {
+      i++;
+    }
+  }
+  return names;
+}
+
+const importsABrowserReads = (css: string): number => browserAtKeywords(css).filter((name) => name.toLowerCase() === "import").length;
+
+describe("prepareStylesheet: escaped at-keywords (§7.2: encoded forms)", () => {
+  const escaped = [
+    "@\\69mport url(x.css); .c{}",
+    "@\\69 mport url(x.css); .c{}",
+    "@\\49MPORT url(x.css); .c{}",
+    "@\\im\\port url(x.css); .c{}",
+    "@\\000069mport url(x.css); .c{}",
+    "@\\69\\6d\\70\\6f\\72\\74  url(x.css); .c{}",
+    "@\\49\\4D PORT url(x.css); .c{}",
+    "@\\69\r\nmport url(x.css); .c{}",
+  ];
+
+  test("CSS-031: the test's decoder reads each input as an @import", () => {
+    expect(escaped.filter((css) => importsABrowserReads(css) !== 1)).toEqual([]);
+  });
+
+  test.each(escaped)("CSS-031: %j is removed like @import", (css) => {
+    expect(prepare(css)).toStrictEqual({ css: wrap(" .c{}"), removedImports: 1 });
+  });
+
+  const lineBreaks = ["@imp\\\nort url(x.css); .c{}", "@\\\nimport url(x.css); .c{}", "@import\\\n url(x.css); .c{}", "@IMP\\\r\nORT url(x.css); .c{}"];
+
+  // A backslash before a line break isn't an escape, so a browser ends the at-keyword there.
+  // Whether these are kept or removed isn't settled (N-9); either is safe.
+  test.each(lineBreaks)("CSS-032: a backslash and a line break in the at-keyword: %j", (css) => {
+    let result: PreparedStylesheet | undefined;
+    expect(thrownBy(() => (result = prepare(css)))).toBeUndefined();
+    expect(result?.css).toContain(".c{}");
+    expect([0, 1]).toContain(result?.removedImports);
+    expect(importsABrowserReads(inner(result?.css ?? ""))).toBe(0);
+  });
+
+  test("CSS-033: no output above holds an @import a browser would read, in any spelling", () => {
+    const inputs = [...escaped, ...lineBreaks, "@import x; @\\69mport y; @\\IMPORT z; .c{}", "a{} @\\69mport url(x.css)"];
+    const leaks = inputs
+      .map((css) => ({ css, out: inner(prepareStylesheet(css).css) }))
+      .filter(({ out }) => importsABrowserReads(out) > 0)
+      .map(({ css, out }) => `${JSON.stringify(css)} → ${JSON.stringify(out)}`);
+    expect(leaks).toEqual([]);
+  });
+});
+
+describe("prepareStylesheet: escapes and comments inside an @import rule", () => {
+  test("CSS-034: an escaped ; inside url( ) doesn't end the rule", () => {
+    expect(prepare("@import url(a\\;b.css); .c{}")).toStrictEqual({ css: wrap(" .c{}"), removedImports: 1 });
+  });
+
+  describe("assumes N-1: escapes follow the CSS tokenizer", () => {
+    test.each([
+      ['@import "x\\";y"; .c{}', "an escaped quote in a string"],
+      ['@import "a\\\\"; .c{}', "an escaped backslash before the closing quote"],
+      ["@import x\\;y; .c{}", "an escaped ; outside a string"],
+      ["@import url(x.css) screen and (a\\)b); .c{}", "an escaped ) inside ( )"],
+    ])("CSS-034: %j (%s)", (css) => {
+      expect(prepare(css)).toStrictEqual({ css: wrap(" .c{}"), removedImports: 1 });
+    });
+
+    test.each([
+      ['@import url(x) { .a{content:"\\}"} \\} } .b{}', "an escaped } in a string and outside one"],
+      ['@import url(x) { a:"\\"}" } .b{}', "an escaped quote, then a } in the string"],
+      ["@import url(x) { \\{ } .b{}", "an escaped { doesn't open a block"],
+    ])("CSS-035: the block that ends an @import: %j (%s)", (css) => {
+      expect(prepare(css)).toStrictEqual({ css: wrap(" .b{}"), removedImports: 1 });
+    });
+  });
+
+  test.each([
+    "@import /* ; */ url(x.css); .c{}",
+    "@import url(x.css) /* } */; .c{}",
+    "@import url(x) /* { */ ; .c{}",
+    "@import url(x) { /* } */ a:b } .c{}",
+    "@import url(x) { /* ; */ } .c{}",
+    "@import url(x) { a:b /* } } */ } .c{}",
+  ])("CSS-036: a ;, { or } in a comment doesn't end or open anything: %j", (css) => {
+    expect(prepare(css)).toStrictEqual({ css: wrap(" .c{}"), removedImports: 1 });
+  });
+
+  // The rule runs to the end of the text (CSS-014), but G-24 keeps an unterminated comment
+  // as written. Which wins isn't settled (N-10).
+  test.each(["@import url(x) /* ; .c{}", "@import url(x) { /* } .c{}"])("CSS-037: an unterminated comment inside an @import: %j", (css) => {
+    let result: PreparedStylesheet | undefined;
+    expect(thrownBy(() => (result = prepare(css)))).toBeUndefined();
+    expect(result?.removedImports).toBe(1);
+    expect(result?.css.startsWith("@scope (.linkbutton) {\n")).toBe(true);
+    expect(importsABrowserReads(inner(result?.css ?? ""))).toBe(0);
+  });
+});
+
 describe("prepareStylesheet: contract guarantees", () => {
   describe("assumes G-12: values that aren't strings count as empty", () => {
     test.each([[null], [undefined], [42]])("CSS-019: %p", (value) => {

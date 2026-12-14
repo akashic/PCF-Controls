@@ -377,6 +377,8 @@ Base raw `R`: `{ displayText: "Open", fallbackText: null, displayAs: "0", openIn
 | WR-041 | pure | a deep-frozen response, read twice | doesn't throw; the results are deep-equal | contract | — |
 | WR-042 | decoded CSS that is only whitespace | `b64("  \n")` read as css | ok, `text: "  \n"` | boundary | G-20 |
 | WR-043 | only one BOM is dropped | `b64("\uFEFF\uFEFFa{}")` read as css | `text: "\uFEFFa{}"` | boundary | G-16 |
+| WR-044 | `entities` holding one row that isn't an object | `[null]`, `[undefined]`, `[42]`, `["x"]`, `[true]`, read as css and as svg | doesn't throw; not ok; `problem` is `notFound` or `wrongType`; the message names the web resource | robustness | N-11 |
+| WR-045 | §5.5 sniff: a malformed DOCTYPE isn't a DOCTYPE | `"<!DOCTYPE svg"`; a public DOCTYPE with no `>` before `\n<svg>`; `"<!DOCTYPE svg\n<svg>"`; an internal subset `[` with no `]` (before `<svg>`, and at the end); a closed `[…]` subset with no `>` after it (before `<svg>`, and at the end); an unclosed subset holding 5,000 declarations, then `<svg>` | `notSvg` each, in under 1 s | adversarial | — |
 
 ### 2.8 `prepareStylesheet` and `SCOPE_ROOT` (`logic/stylesheet.ts`)
 
@@ -414,6 +416,13 @@ Base raw `R`: `{ displayText: "Open", fallbackText: null, displayAs: "0", openIn
 | CSS-028 | escaped quote in a string | `"a{content:\"\\\"}\"} }"` (a string holding `\"}`, then a stray `}`) | `css === wrap("a{content:\"\\\"}\"} ")` | adversarial | N-1 |
 | CSS-029 | G-24 invariant: nothing can close `@scope` early | the CSS-020 fuzz run (alphabet without newline or backslash, see N-1) and every input above | in the inner text, scanning outside strings and comments, brace depth never goes below 0 | adversarial | — |
 | CSS-030 | a line break ends a string (CSS tokenizer) | `".a{content:\"x\n} } .b{color:red}\"}"`, the same with `'` and `\r\n`, and with `\f` | in the inner text, scanned the way a browser does (an unescaped line break ends the string), brace depth never goes below 0 | adversarial | N-1 |
+| CSS-031 | §7.2 encoded forms: an at-keyword spelled with CSS escapes is `@import` | `"@\\69mport url(x.css); .c{}"`, `"@\\69 mport …"` (a hex escape eats one space), `"@\\49MPORT …"`, `"@\\im\\port …"` (non-hex escapes), `"@\\000069mport …"`, `"@\\69\\6d\\70\\6f\\72\\74  url(x.css); .c{}"`, `"@\\49\\4D PORT …"`, `"@\\69\r\nmport …"` | `{ css: wrap(" .c{}"), removedImports: 1 }` each. A test-side CSS decoder (CSS Syntax §4.3) first confirms each input reads as `@import` | adversarial | — |
+| CSS-032 | a backslash before a line break in the at-keyword (not an escape in CSS, so a browser ends the name there) | `"@imp\\\nort url(x.css); .c{}"`, `"@\\\nimport …"`, `"@import\\\n url(x.css); .c{}"`, `"@IMP\\\r\nORT …"` | doesn't throw; `.c{}` kept; `removedImports` 0 or 1; the output holds no `@import` a browser reads | adversarial | N-9 |
+| CSS-033 | §7.2: no spelling of `@import` survives | the CSS-031 and CSS-032 inputs, `"@import x; @\\69mport y; @\\IMPORT z; .c{}"`, `"a{} @\\69mport url(x.css)"` | the test-side decoder finds no at-keyword named `import` (any case) in the inner text | adversarial | — |
+| CSS-034 | G-23: escapes in the prelude don't end the rule | `"@import url(a\\;b.css); .c{}"` (in `( )`, so settled by G-23); and, assuming N-1: `'@import "x\\";y"; .c{}'`, `'@import "a\\\\"; .c{}'` (an escaped backslash before the closing quote), `"@import x\\;y; .c{}"`, `"@import url(x.css) screen and (a\\)b); .c{}"` | `{ css: wrap(" .c{}"), removedImports: 1 }` each | adversarial | N-1 (all but the first) |
+| CSS-035 | G-23: escapes in the block that ends an `@import` with no `;` | `'@import url(x) { .a{content:"\\}"} \\} } .b{}'`, `'@import url(x) { a:"\\"}" } .b{}'`, `"@import url(x) { \\{ } .b{}"` | `{ css: wrap(" .b{}"), removedImports: 1 }` each | adversarial | N-1 |
+| CSS-036 | G-23, G-24: a `;`, `{` or `}` in a comment inside an `@import` | `"@import /* ; */ url(x.css); .c{}"`, `"@import url(x.css) /* } */; .c{}"`, `"@import url(x) /* { */ ; .c{}"`, `"@import url(x) { /* } */ a:b } .c{}"`, `"@import url(x) { /* ; */ } .c{}"`, `"@import url(x) { a:b /* } } */ } .c{}"` | `{ css: wrap(" .c{}"), removedImports: 1 }` each | adversarial | — |
+| CSS-037 | an unterminated comment inside an `@import` | `"@import url(x) /* ; .c{}"`, `"@import url(x) { /* } .c{}"` | doesn't throw; `removedImports: 1`; the output holds no `@import` a browser reads | robustness | N-10 |
 
 ### 2.9 `createWarner` (`logic/warnings.ts`)
 
@@ -623,7 +632,7 @@ The product owner decides each of these. Tests that depend on one name it in the
 
 | ID | Where | The gap | What the tests assume, and why |
 |---|---|---|---|
-| N-1 | G-23, G-24 scanners | "Skipping strings" doesn't say whether a backslash escapes the next character in a string (`"\""`), whether a newline ends a string (CSS reads an unescaped newline as the end of a bad string), or whether an escaped `\}` outside a string is a brace. | CSS tokenizer rules: a backslash escapes the next character in a string (CSS-028), and an unescaped line break ends a string, so the braces after it count (CSS-030). `\}` outside strings isn't tested, and the fuzz alphabet for CSS-029 leaves out newline and backslash. |
+| N-1 | G-23, G-24 scanners | "Skipping strings" doesn't say whether a backslash escapes the next character in a string (`"\""`), whether a newline ends a string (CSS reads an unescaped newline as the end of a bad string), or whether an escaped `\}` outside a string is a brace. | CSS tokenizer rules: a backslash escapes the next character in a string (CSS-028), and an unescaped line break ends a string, so the braces after it count (CSS-030). Outside strings, `\` escapes the next character too, so `\;`, `\{`, `\}` and `\)` aren't punctuation (CSS-034, CSS-035). The CSS-029 fuzz invariant doesn't cover these, and the fuzz alphabet for CSS-029 leaves out newline and backslash. |
 | N-2 | G-23 | Is an `@import` found inside a comment or a string? (Unchanged from G-23(c).) | Not pinned (CSS-016). |
 | N-3 | G-01 | `new URL` differs between runtimes for non-special schemes. Node keeps a space in an opaque path (`tel:+61 3 9600 4000`), and some browsers have handled opaque paths differently. | The tests pin Node's `new URL`, which the decision names. The dev matrix shows what the browser does with the resulting `href`. |
 | N-4 | G-05 | "Every other whitespace" isn't listed. Zero-width characters (U+200B) aren't whitespace in JS. | JS `/\s/` minus U+0020, plus C0 controls and DEL (URL-072, URL-079). U+200B isn't pinned. |
@@ -631,6 +640,9 @@ The product owner decides each of these. Tests that depend on one name it in the
 | N-6 | G-23 | Does an `@import` inside a block (`.a{@import x}`) count in `removedImports`? | Yes, it's an `@import` rule (CSS-027). |
 | N-7 | G-23, G-24 | An `@import` followed by a stray `}`: does the stray brace end the import (it closes no *enclosing* block), or does the import run on to the next `;` or block? `"@import url(x) } .b{}"` gives `" .b{}"` one way and `""` the other. | Not tested. PO to decide. |
 | N-8 | CSS-012 | Pieces left after a removal can join into new `@import` text (`"@imp@import 'x';ort …"`). A tokenizer that reads it as CSS finds no `@import` rule in the input at all, so it removes nothing. Since G-24 the result is inert inside `@scope`. | The output contains no `@import` text. If the PO considers this over-strict, CSS-012 should be dropped. |
+| N-9 | CSS-032 | A backslash before a line break inside an at-keyword (`@imp\<newline>ort`). CSS doesn't treat it as an escape, so a browser reads `@imp`, which is harmless. An implementation might instead remove it as `@import`. | Either is accepted: `.c{}` survives, `removedImports` is 0 or 1, and no `@import` a browser reads is left. |
+| N-10 | CSS-037 | An `@import` with no `;` runs to the end of the text (CSS-014), but G-24 keeps an unterminated `/*` as written. When the unterminated comment is inside the `@import`, which wins? | Not pinned: `removedImports` is 1 and no `@import` a browser reads is left. |
+| N-11 | WR-044 | One row that isn't an object (`[null]`, `[42]`). It's one row, so not `notFound` by count, but it has no `webresourcetype`. The TSDoc order (G-15) suggests `wrongType`; "a response that isn't `{ entities: [...] }`" suggests `notFound`. | Either is accepted; it must not be ok and must not throw. |
 
 ---
 
@@ -680,15 +692,15 @@ These tests run in Node without a DOM, and §7.5 forbids jsdom and Testing Libra
 | §5.4 Syncing with the form | Out of scope (§5) |
 | §5.5 Query | QRY-001–003, STORE-002 |
 | §5.5 One request per name, timeout | STORE-004–009, STORE-014–021 |
-| §5.5 Checks (rows, type, size, SVG) | WR-007–043 |
+| §5.5 Checks (rows, type, size, SVG) | WR-007–045 |
 | §5.5 Decoding | WR-001–005, WR-016–019 |
 | §5.5 Icon data URI | WR-002, WR-003, WR-034, WR-036 |
-| §5.6 `@import`, `@scope` | CSS-001–030 |
+| §5.6 `@import`, `@scope` | CSS-001–037 |
 | §5.6 Class contract | EX-004 (view out of scope) |
 | §5.7 Failure handling | CFG-004, CFG-010, CFG-021, STORE-010–013, STORE-022, WR-038, WARN-001–013 |
 | §5.8 States | DISP-001, DISP-002, DISP-013, DISP-015–024 |
 | §6 Accessibility | DISP-008 (new-tab note), EX-011; the rest out of scope |
-| §7.2 Floor list | every bullet is covered: url.ts (URL-*), display.ts (DISP-*), config.ts (NAME-*, CFG-*), webResource.ts (WR-*), stylesheet.ts (CSS-005 to CSS-014, CSS-023 to CSS-030), examples (EX-002 to EX-005) |
+| §7.2 Floor list | every bullet is covered: url.ts (URL-*), display.ts (DISP-*), config.ts (NAME-*, CFG-*), webResource.ts (WR-*), stylesheet.ts (CSS-005 to CSS-014, CSS-023 to CSS-037; encoded forms: CSS-031 to CSS-033), examples (EX-002 to EX-005) |
 | §7.4 Example deliverables | EX-001–017 |
 | §9 Don't inline SVG / don't rewrite the stored URL / no extra requests | WR-034, WR-036, EDIT-003, EDIT-016, DISP-022, STORE-027 |
 
@@ -703,9 +715,9 @@ These tests run in Node without a DOM, and §7.5 forbids jsdom and Testing Libra
 | `parseConfig`, `RawProperties`, `ControlConfig`, `ParsedConfig` | CFG-001–044 |
 | `webResourceName` | NAME-001–019, CFG-012 |
 | `webResourceQuery` | QRY-001–003, STORE-002 |
-| `readWebResource`, `WebResourceResult`, `WebResourceProblem` | WR-001–043, STORE-002, STORE-008, STORE-025, EX-015 |
+| `readWebResource`, `WebResourceResult`, `WebResourceProblem` | WR-001–045, STORE-002, STORE-008, STORE-025, EX-015 |
 | `WEB_RESOURCE_TYPES`, `MAX_WEB_RESOURCE_BYTES` | WR-000, WR-020–024, EX-003, EX-015 |
-| `prepareStylesheet`, `PreparedStylesheet` | CSS-002–030, EX-002 |
+| `prepareStylesheet`, `PreparedStylesheet` | CSS-002–037, EX-002 |
 | `SCOPE_ROOT` | CSS-001 |
 | `createWarner`, `Warning` | WARN-001–013; `Warning` shape by CFG-035, CFG-040 |
 | `createWebResourceStore`, `WebResourceStore`, `WebApiLike` | STORE-002–029 |
@@ -724,13 +736,13 @@ No contract export is untested. §5.4 and the VERIFY items are deliberately left
 | config.ts: `webResourceName` (NAME) | 6 | 6 | 4 | 2 | 1 | 19 |
 | config.ts: `parseConfig` (CFG) | 16 | 9 | 1 | 4 | 7 | 37 |
 | webResource.ts: query (QRY) | 1 | 1 | 0 | 0 | 1 | 3 |
-| webResource.ts: read and constants (WR) | 13 | 14 | 6 | 4 | 7 | 44 |
-| stylesheet.ts (CSS) | 12 | 4 | 6 | 3 | 5 | 30 |
+| webResource.ts: read and constants (WR) | 13 | 14 | 7 | 5 | 7 | 46 |
+| stylesheet.ts (CSS) | 12 | 4 | 12 | 4 | 5 | 37 |
 | warnings.ts (WARN) | 3 | 2 | 2 | 1 | 5 | 13 |
 | data.ts (STORE) | 11 | 2 | 4 | 3 | 9 | 29 |
 | examples (EX) | 16 | 0 | 1 | 0 | 0 | 17 |
-| **Total** | **127** | **66** | **43** | **22** | **51** | **309** |
+| **Total** | **127** | **66** | **50** | **24** | **51** | **318** |
 
-66 of the 309 depend wholly or partly on an assumption in §4 or §4.1, and name it in **Assumes**.
+71 of the 318 depend wholly or partly on an assumption in §4 or §4.1, and name it in **Assumes**.
 
-Many IDs are table-driven (`test.each`), so Jest runs 844 test cases: url 256, config 192, webResource 128, display 105, stylesheet 67, data 45, examples 31, warnings 20.
+Many IDs are table-driven (`test.each`), so Jest runs 887 test cases: url 256, config 192, webResource 141, display 105, stylesheet 97, data 45, examples 31, warnings 20.

@@ -328,6 +328,35 @@ describe("readWebResource: the SVG sniff", () => {
   });
 });
 
+describe("readWebResource: malformed rows and DOCTYPEs", () => {
+  // One row, so not notFound by count; but there's no webresourcetype or content to read.
+  // notFound or wrongType are both defensible (N-11).
+  test.each([[null], [undefined], [42], ["x"], [true]])("WR-044: a single row that isn't an object: %p", (theRow) => {
+    for (const kind of ["css", "svg"] as const) {
+      let result: WebResourceResult | undefined;
+      expect(thrownBy(() => (result = read(res(theRow), kind)))).toBeUndefined();
+      expect(result?.ok).toBe(false);
+      expect(result).toMatchObject({ name: N });
+      expect(["notFound", "wrongType"]).toContain(result?.ok === false ? result.problem : "ok");
+      expect(result?.ok === false ? result.message : "").toContain(N);
+    }
+  });
+
+  const subset = '<!ENTITY ns_svg "http://www.w3.org/2000/svg">';
+  test.each([
+    ["no closing > at all", "<!DOCTYPE svg"],
+    ["no closing > before <svg>", '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"\n<svg>'],
+    ["no closing > and no identifiers", "<!DOCTYPE svg\n<svg>"],
+    ["an internal subset with no ]", `<!DOCTYPE svg [\n${subset}\n<svg>`],
+    ["an internal subset with no ], at the end", "<!DOCTYPE svg ["],
+    ["a closed subset with no > after it", `<!DOCTYPE svg [\n${subset}\n]\n<svg>`],
+    ["a closed subset with no > at the end", "<!DOCTYPE svg []"],
+    ["an unclosed subset with 5,000 declarations", "<!DOCTYPE svg [" + "<!ENTITY a 'b'>".repeat(5000) + "<svg>"],
+  ])("WR-045: a malformed DOCTYPE (%s) is notSvg", (_label, text) => {
+    expect(expectFast(() => read(svg(text), "svg"))).toMatchObject(failure("notSvg"));
+  });
+});
+
 describe("readWebResource: contract guarantees", () => {
   const rng = mulberry32(39);
   const contentTokens = ["PHN2Zz4=", "YQ==", "PD94bWw", "@", "-", "_", " ", "\n", "=", "A", "/", "+", "\"", ")", ";", "<svg>", "\uFEFF"];
