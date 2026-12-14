@@ -168,6 +168,12 @@ export function LinkButtonControl(props: LinkButtonControlProps): React.ReactEle
       skipBlur.current = true;
       restoreFocus.current = true;
       cancel();
+    } else if (event.key === "Escape" && state.kind === "emptyEditable") {
+      // The box for a blank URL stays open, so cancelling means discarding what was typed (§5.3).
+      event.preventDefault();
+      event.stopPropagation();
+      setDraft("");
+      setError(null);
     }
   };
 

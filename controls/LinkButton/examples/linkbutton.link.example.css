@@ -17,7 +17,7 @@
  * - Every rule is limited to  .linkbutton--link , so this file can be combined with the
  *   button example in one web resource without clashing.
  * - Classes used (see the user guide's class reference): linkbutton--link,
- *   linkbutton__anchor, linkbutton__text, linkbutton__icon.
+ *   linkbutton__anchor, linkbutton__icon, and the variant class subtle.
  *
  * To rebrand, change only the colours in the first rule. Keep text contrast at 4.5:1
  * or more against the background, in light and dark mode.

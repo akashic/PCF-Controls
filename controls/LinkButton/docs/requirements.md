@@ -46,7 +46,7 @@ Forms show URL columns with the standard URL control: the raw address as plain b
 
 ## 3. Platform facts
 
-Each fact is marked as documented on Microsoft Learn **[D]**, proved by an earlier spike in this repo **[R]**, inferred **[I]**, or **VERIFY**.
+Each fact is marked as documented on Microsoft Learn **[D]**, proved by an earlier spike in this repo **[R]**, inferred **[I]**, or **VERIFY**. (There is no VERIFY L-4: L-3 covers all the CSS checks.)
 
 - **URL column type** **[D]**: the manifest type is `SingleLine.URL` ([property element](https://learn.microsoft.com/power-apps/developer/component-framework/manifest-schema-reference/property)).
 - **Input properties bound to a column** **[D]**: in the form designer, an input property can take a **static value** or be **bound to a table column**. That's how one *Display text* property covers both sources. ChoiceCounts relies on the same pattern for its `recordId` (its VERIFY C-1).
@@ -88,12 +88,12 @@ Each fact is marked as documented on Microsoft Learn **[D]**, proved by an earli
 | `url` | bound, `SingleLine.URL` | yes | — | The URL column. Read on every `updateView`; written only by the edit box. |
 | `displayText` | input, `SingleLine.Text` | no | — | The text to show. The maker binds it to a text column, or types a static value. |
 | `fallbackText` | input, `SingleLine.Text` | no | — | Static text used when `displayText` is empty, for example when the bound text column is blank. |
-| `displayAs` | input, `Enum` | yes | `0` | `0` *Link*, `1` *Button*. |
-| `openIn` | input, `Enum` | yes | `0` | `0` *New tab*, `1` *Same tab*. |
+| `displayAs` | input, `Enum` | no | `0` | `0` *Link*, `1` *Button*. |
+| `openIn` | input, `Enum` | no | `0` | `0` *New tab*, `1` *Same tab*. |
 | `cssWebResource` | input, `SingleLine.Text` | no | — | Full name of a Style Sheet (CSS) web resource, e.g. `wbsuper_LinkButton.styles.css`. |
 | `styleClass` | input, `SingleLine.Text` | no | — | One or more extra CSS class names added to the control's root, so one stylesheet can hold several looks (e.g. `primary`, `subtle`). |
 | `iconWebResource` | input, `SingleLine.Text` | no | — | Full name of a Vector format (SVG) web resource, e.g. `wbsuper_icon.external.svg`. |
-| `iconStyle` | input, `Enum` | yes | `0` | `0` *Match text colour* (CSS mask), `1` *Original colours* (image). |
+| `iconStyle` | input, `Enum` | no | `0` | `0` *Match text colour* (CSS mask), `1` *Original colours* (image). |
 
 Suggested `display-name-key` and `description-key` values (no apostrophes):
 
@@ -103,17 +103,17 @@ Suggested `display-name-key` and `description-key` values (no apostrophes):
 | `displayText` | Display text | Text to show. Bind to a text column or type a static value. Blank shows the fallback text. |
 | `fallbackText` | Fallback text | Text to show when Display text is blank. If both are blank, the control shows a dash. |
 | `displayAs` | Display as | Show the URL as a link or as a button |
-| `openIn` | Open in | Open the URL in a new tab or in the same tab |
+| `openIn` | Open in | Open web links in a new tab or in the same tab |
 | `cssWebResource` | CSS web resource | Full name of a Style Sheet (CSS) web resource that styles the control. Optional. |
 | `styleClass` | Style class | Extra CSS class names for the control, separated by spaces. Optional. |
-| `iconWebResource` | Icon web resource | Full name of a Vector format (SVG) web resource to show as the icon. Optional. |
+| `iconWebResource` | Icon web resource | Full name of a Vector format (SVG) web resource shown after the text. Optional. |
 | `iconStyle` | Icon style | Match text colour draws a one-colour icon in the text colour. Original colours draws the SVG as it is. |
 
 Validation, all in pure functions and all fail-soft (skip the setting with one `console.warn`, never throw):
 
 - **Web resource names:** `^[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_.\/-]{1,250}$`. That requires a publisher prefix of any value (ADR-0005), and excludes quotes, so the name is safe in an OData string. Leading and trailing spaces are trimmed.
-- **`styleClass`:** split on spaces, and keep each token that matches `^-?[_A-Za-z][_A-Za-z0-9-]*$`.
-- **Enums:** an unknown value falls back to the default.
+- **`styleClass`:** split on whitespace, and keep each token that matches `^-?[_A-Za-z][_A-Za-z0-9-]*$`, without duplicates (case-sensitive). Each invalid token gets its own warning.
+- **Enums:** only `0`, `1`, `"0"` and `"1"` are accepted. Anything else, unset included, falls back to the default with a warning (amendment, 14 Dec 2026).
 
 ---
 
@@ -127,21 +127,21 @@ Input: the URL raw value and its `security`, `displayText`, `fallbackText`, `dis
 2. **URL empty** (null or whitespace): show a muted `—`, or the edit box if the field is editable (§5.3).
 3. **Normalise the URL** (`logic/url.ts`):
    - Trim it.
-   - If what's left contains a tab, a line break, any other whitespace except the plain space (U+0020, e.g. U+00A0), a control character, or an invisible character, the state is **unsafe**. "Invisible" means Unicode's *Default_Ignorable_Code_Point* set: zero-width characters, bidirectional marks and controls such as the right-to-left override, the soft hyphen, variation selectors, Hangul fillers, tag characters and a BOM inside the value (amendments N-4 and N-14, 14 Dec 2026). A BOM at either end is trimmed off like a space (N-13). Plain spaces are allowed, as in `tel:+61 3 9600 4000`, a `mailto:` subject or an Office link to `My Doc.docx` (amendment, 14 Dec 2026). A space can't hide a scheme, because a scheme can't contain one.
+   - If what's left contains a tab, a line break, any other whitespace except the plain space (U+0020, e.g. U+00A0), a control character (C0, DEL or C1, U+0080 to U+009F, which includes the NEL line break), or an invisible character, the state is **unsafe**. "Invisible" means Unicode's *Default_Ignorable_Code_Point* set: zero-width characters, bidirectional marks and controls such as the right-to-left override, the soft hyphen, variation selectors, Hangul fillers, tag characters and a BOM inside the value (amendments N-4 and N-14, 14 Dec 2026). A BOM at either end is trimmed off like a space (N-13). Plain spaces are allowed, as in `tel:+61 3 9600 4000`, a `mailto:` subject or an Office link to `My Doc.docx` (amendment, 14 Dec 2026). A space can't hide a scheme, because a scheme can't contain one.
    - If it starts with a single `/` (and not `//`), it's an app-relative path, which isn't allowed: the state is **unsafe**.
    - If it starts with `//`, prefix `https:`.
-   - If it has no scheme (no match for `^[A-Za-z][A-Za-z0-9+.-]*:`), prefix `https://`.
-   - Parse it with `new URL()`. If that throws, or the scheme isn't on the allow-list, the state is **unsafe**: show the stored text as plain text, with no link and one `console.warn`.
+   - If it has no scheme (no match for `^[A-Za-z][A-Za-z0-9+.-]*:`), prefix `https://`. So `www.example.com:8080/x` reads as the scheme `www.example.com:` and is refused, and a bare `someone@example.com` becomes a web link to `example.com` with a user name; neither is special-cased.
+   - Parse it with `new URL()`. If that throws, or the scheme isn't on the allow-list, the state is **unsafe**: show the stored text, trimmed, as plain text, with no link and one `console.warn`. The edit button still shows when the field is editable.
    - **The allow-list**, compared case-insensitively:
      - `http` and `https`: **web** links.
      - `mailto`, `tel` and `msteams`: **app** links.
-     - `ms-word`, `ms-excel` and `ms-powerpoint`: **app** links, but only if the document address they carry is itself `http` or `https`. These Office URI schemes take the form `ms-word:ofe|u|https://…` (open for editing), `ms-word:ofv|u|https://…` (open read-only), or the short form `ms-word:https://…`. The command (`ofe`, `ofv`) is accepted in any case. The carried address mustn't contain `|`, which Office reads as a parameter separator (a `|s|` save folder would be a second, unchecked address); a real address encodes it as `%7C`. So `ms-word:ofe|u|javascript:…` is **unsafe**. The `nft` command (new document from a template, `ms-word:nft|u|<template>|s|<save folder>`) isn't accepted and shows as plain text (amendment, 14 Dec 2026, from fault seeding).
+     - `ms-word`, `ms-excel` and `ms-powerpoint`: **app** links, but only if the document address they carry is itself `http` or `https`. These Office URI schemes take the form `ms-word:ofe|u|https://…` (open for editing), `ms-word:ofv|u|https://…` (open read-only), or the short form `ms-word:https://…`. The command and its `|u|` are accepted in any case (`OFE|U|…`). The carried address mustn't contain `|`, which Office reads as a parameter separator (a `|s|` save folder would be a second, unchecked address); a real address encodes it as `%7C`. So `ms-word:ofe|u|javascript:…` is **unsafe**. The `nft` command (new document from a template, `ms-word:nft|u|<template>|s|<save folder>`) isn't accepted and shows as plain text (amendment, 14 Dec 2026, from fault seeding).
    - **The `href` is the browser-normalised address,** `new URL(<value with any prefix>).href`: scheme lower-cased, host in punycode, spaces in a web address percent-encoded (amendment, 14 Dec 2026). So the address rendered is exactly the one that was checked. For an Office link, the carried address must be `http` or `https` both before and after normalising.
    - The stored value is never changed by normalising. Only the `href` uses the normalised form.
 4. **Display text:** the first non-blank of `displayText` (trimmed) and `fallbackText` (trimmed). A `displayText` bound to a column the user can't read counts as blank (VERIFY L-1).
    - **If both are blank, the state is no text:** show a muted `—` and no link, even though the URL has a value. The edit button still shows when the field is editable, so the URL can still be changed.
    - Log one `console.warn` only when **neither property is set at all** on the form, which is a maker mistake. A bound text column that's blank on this record is normal data, so it isn't logged.
-5. **Tooltip:** the anchor's `title` is the URL, so users can see where it goes before selecting it. When the text is cut off (§5.6), the tooltip also shows the full display text.
+5. **Tooltip:** the anchor's `title` is the normalised `href`, so users can see where it goes before selecting it. When the text is cut off (§5.6), the tooltip shows the full display text, then the `href` on a new line.
 
 ### 5.2 Display
 
@@ -159,9 +159,9 @@ Input: the URL raw value and its `security`, `displayText`, `fallbackText`, `dis
 - **Edit mode** replaces the link with a Fluent `Field` and an `Input` (`type="url"`), focused, containing the stored value. Set `maxLength` from `url.attributes.MaxLength`.
 - **Enter or blur saves:**
   - A blank value saves `null`. The form enforces the column's required level, not the control.
-  - Otherwise validate with the §5.1 rules. If it's unsafe or doesn't parse, show the Field's error message ("Enter a web address, or a mailto, tel, Office or Teams link"), stay in edit mode, and don't save.
-  - If it's valid, store the **trimmed text as typed** (not normalised), call `notifyOutputChanged()`, leave edit mode, and move focus back to the edit button.
-- **Escape cancels:** discard the draft, leave edit mode, and move focus back to the edit button.
+  - Otherwise validate with the §5.1 rules. If it's unsafe or doesn't parse, show the Field's error message ("Enter a web address, or a mailto, tel, Office or Teams link"), stay in edit mode, and don't save. If it's longer than the column's `MaxLength`, the message is "This web address is too long".
+  - If it's valid and differs from the stored value, store the **trimmed text as typed** (not normalised) and call `notifyOutputChanged()`. Either way, leave edit mode. After Enter, move focus back to the edit button; after a blur, focus stays where the user moved it.
+- **Escape cancels:** discard the draft, leave edit mode, and move focus back to the edit button. In the empty, editable state below, Escape clears what was typed.
 - **Empty and editable:** show the `Input` straight away, with no link and no edit button. This matches the standard control on an empty, editable field.
 - **Value changes from elsewhere while editing** (business rule, script): keep the user's draft. The new value shows if the user cancels.
 - **Becomes read-only while editing** (business rule lock): leave edit mode and discard the draft.
@@ -185,7 +185,7 @@ All in `logic/webResource.ts` (pure, testable) and a small store (`data.ts`) wit
   - The content is non-empty and at most 100 KB once decoded.
   - An SVG's decoded text begins with an `<svg` element. Before it, it may have a BOM, whitespace, an XML declaration, comments and a DOCTYPE, which design tools often write.
 - **Decoding:** Base64 to UTF-8, dropping a BOM, as GridFormatter does. **Move GridFormatter's decoder into `@wb-pcf/shared`** (with its 100% coverage) rather than copying it.
-- **Icon, Match text colour:** a `<span class="linkbutton__icon linkbutton__icon--mask">` whose inline style is `mask-image: url("data:image/svg+xml;base64,<content>")` and `background-color: currentColor`, with the mask centred, `contain`-sized and not repeated. Base64 content goes into the data URI with any whitespace removed (amendment, 14 Dec 2026), so it's clean inside CSS `url()` and `<img src>`; nothing is decoded for drawing.
+- **Icon, Match text colour:** a `<span class="linkbutton__icon linkbutton__icon--mask">` whose inline style is `mask-image: url("data:image/svg+xml;base64,<content>")` (and `-webkit-mask-image`). The defaults in `LinkButton.css` set `background-color: currentColor` and a centred, `contain`-sized, non-repeating mask, so a project can override them. Base64 content goes into the data URI with any whitespace removed (amendment, 14 Dec 2026), so it's clean inside CSS `url()` and `<img src>`; nothing is decoded for drawing.
 - **Icon, Original colours:** an `<img class="linkbutton__icon linkbutton__icon--image" src="data:image/svg+xml;base64,<content>" alt="" aria-hidden="true">`.
 - **Never** put SVG markup into the DOM (`dangerouslySetInnerHTML`, `innerHTML`, `<object>`, `<embed>` or `<iframe>`). An `<img>` or a mask never runs script in the file, so no sanitiser or new package is needed.
 
@@ -197,41 +197,41 @@ All in `logic/webResource.ts` (pure, testable) and a small store (`data.ts`) wit
   - Text that doesn't fit the column stays on one line and is cut off with an ellipsis (`overflow: hidden; text-overflow: ellipsis; white-space: nowrap` on `linkbutton__text`). The icon has `flex: none` and is never squeezed. The tooltip shows the full text (§5.1).
   - The edit button sits right after the link, not at the far edge of the column. In edit mode the `Input` takes the full width of the field, as the standard control's does.
   - Projects can set a fixed or minimum width in their CSS (for example `:scope.wide .linkbutton__anchor { min-width: 200px; }`). That's an override, not the default.
-  - Detecting truncation for the tooltip (`scrollWidth > clientWidth`) is the one measurement the control makes. Do it when the pointer enters the link, not on render.
+  - Detecting truncation for the tooltip (`scrollWidth > clientWidth`) is the one measurement the control makes. Do it when the pointer enters the link or it receives focus, not on render.
 - **Defaults** ship in the manifest's `LinkButton.css`, wrapped in `@layer linkbutton-defaults { … }` and using Fluent CSS variables, for example `var(--colorBrandForegroundLink)` and `var(--colorNeutralStroke1)`. Because the project's CSS isn't in a layer, **any rule in it beats the defaults, whatever its specificity, with no `!important`**.
-  - *Link* defaults: the Fluent link colours, an underline on hover and focus, and the icon at `1em`, to the right of the text.
+  - *Link* defaults: the Fluent link colours, an underline on hover (focus shows the focus outline), and the icon at `1em`, to the right of the text.
   - *Button* defaults: the Fluent secondary button look, with neutral background and border, medium radius, the Fluent button padding and minimum height, and hover, pressed and focus states.
   - A visible focus outline in both modes, from Fluent's stroke tokens.
 - **The project's CSS** is injected once per web resource name into `document.head` as `<style data-linkbutton-css="<name>">`, and stays for the page's life. It isn't removed when a control is destroyed, because other instances may share it.
   - **Scoping:** the control wraps the file's text in `@scope (.linkbutton) { … }`, so a careless rule such as `a { color: red }` can't restyle the rest of the form.
-  - **Reading the CSS** follows the CSS tokenizer (amendment N-1, 14 Dec 2026): a backslash escapes the next character inside and outside strings, so `\}` isn't a brace and `\;` doesn't end a rule; an unescaped line break (LF, CR or form feed) ends a string; at-rule names are decoded, so `@\69mport` is `@import`.
+  - **Reading the CSS** follows the CSS tokenizer (amendment N-1, 14 Dec 2026): a backslash escapes the next character inside and outside strings, so `\}` isn't a brace and `\;` doesn't end a rule; an unescaped line break (LF, CR or form feed) ends a string; at-rule names are decoded, so `@\69mport` is `@import`; an unquoted `url(…)` is one token up to its first unescaped `)`, so braces, quotes and `/*` inside it aren't structure (amendment, 14 Dec 2026, from the documentation review). A backslash before a line break isn't an escape: inside a string it continues the string, and outside one it's a plain backslash (N-9).
   - **Unmatched `}`:** a closing brace outside strings and comments that closes nothing is removed, so a stray `}` can't close `@scope` early and let later rules style the whole form (amendment, 14 Dec 2026).
   - **`@import`:** every `@import` rule is removed, with a warning, so a stylesheet can't pull in other files. A rule runs to its `;`, or to the end of a `{…}` block that comes first, as CSS reads it. Amendments of 14 Dec 2026:
     - A `{…}` block that never closes takes the rest of the file with it (N-5), as the browser would.
     - A stray `}` ends the rule, and is then removed as unmatched, so `@import url(x) } .b{}` keeps `.b{}` (N-7).
     - An `@import` inside a block is removed and counted too (N-6).
-    - The text `@import` inside comments and strings is removed as well (N-2), and counted.
-    - Removal repeats until no `@import` text is left, even where removing one piece joins the text around it into a new `@import` (N-8).
+    - The text `@import` inside comments, strings and unquoted `url(…)` is removed as well (N-2), and counted.
+    - Removal repeats until no `@import` text is left, even where removing one piece joins the text around it into a new `@import` (N-8). It repeats until a pass changes nothing, so removing a stray `}` can't join two words into a new token either (`a}url(` would become `aurl(`).
     - A comment that opens inside an `@import` and never closes is part of it, so the `@import` runs to the end of the file (N-10).
     - A backslash before a line break isn't an escape (N-1), so `@imp\` + line break + `ort …` is the harmless `@imp` to a browser and is kept as written (N-9).
     - An at-rule whose name only starts with "import", such as `@imports` or `@import-foo`, isn't an `@import`: a browser ignores it, so it's kept as written (N-12).
     - `@import` text inside a removed `@import` rule goes with the rule and isn't counted again: `@import "@import";` counts one (N-15).
-  - **Unsupported at-rules:** if VERIFY L-3 shows that `@scope` breaks at-rules such as `@keyframes` or `@font-face`, document that they aren't supported. Don't try to parse the CSS.
-- **The class contract** is the public interface for project stylesheets. Document it in the control's README and keep it stable. Renaming a class is a breaking change (major version).
+  - **Unsupported at-rules:** if VERIFY L-3 shows that `@scope` breaks at-rules such as `@keyframes` or `@font-face`, document that they aren't supported. Don't parse the CSS beyond the tokenizer-level reading described above.
+- **The class contract** is the public interface for project stylesheets. Document it in the user guide's class reference, linked from the README, and keep it stable. Renaming a class is a breaking change (major version).
 
 | Class | On | When |
 |---|---|---|
 | `linkbutton` | root `<span>` | always |
 | `linkbutton--link` / `linkbutton--button` | root | the *Display as* mode |
-| `linkbutton--has-icon` | root | when an icon is configured |
-| `linkbutton--editing` | root | in edit mode |
+| `linkbutton--has-icon` | root | when an icon is configured, unless it failed to load |
+| `linkbutton--editing` | root | whenever the edit box is shown (edit mode, or an empty, editable field) |
 | *each `styleClass` token* | root | when set |
 | `linkbutton__anchor` | `<a>` | a link is shown |
 | `linkbutton__text` | `<span>` inside the anchor | a link is shown |
-| `linkbutton__icon` + `linkbutton__icon--mask` / `--image` | icon element | an icon is loaded |
+| `linkbutton__icon` + `linkbutton__icon--mask` / `--image` | icon element | `linkbutton__icon` alone on the placeholder while loading; with `--mask` / `--image` once loaded |
 | `linkbutton__plain` | `<span>` | unsafe URL shown as text |
-| `linkbutton__empty` | `<span>` | empty URL (`—`) or unreadable (`***`) |
-| `linkbutton__edit` | edit `Button` | the field is editable |
+| `linkbutton__empty` | `<span>` | empty URL or no text (`—`), or unreadable (`***`) |
+| `linkbutton__edit` | edit `Button` | the field is editable and the edit box isn't shown |
 | `linkbutton__input` | edit `Field` | in edit mode |
 
 Class names don't use `wb_`, so `check:controls` passes (ADR-0005).
@@ -256,9 +256,9 @@ Class names don't use `wb_`, so `check:controls` passes (ADR-0005).
 
 | Problem | Result |
 |---|---|
-| CSS web resource name invalid, not found, wrong type, too big, request failed or timed out | Defaults only; one `console.warn` naming the web resource |
-| Icon web resource invalid, not found, wrong type, not an SVG, too big, request failed | No icon (the reserved space collapses); one `console.warn` |
-| `webAPI` unavailable (designer preview, offline) | No CSS and no icon; the link still works; one `console.warn` |
+| CSS web resource name invalid, not found, ambiguous, wrong type, empty, not decodable, too big, request failed or timed out (10 s) | Defaults only; one `console.warn` naming the web resource |
+| Icon web resource name invalid, not found, ambiguous, wrong type, empty, not decodable, not an SVG, too big, request failed or timed out (10 s) | No icon (the reserved space collapses); one `console.warn` |
+| `webAPI` unavailable (designer preview, offline) | No CSS and no icon; the link still works; one `console.warn` per web resource |
 | Unsafe or unparseable URL | Plain text, no link; one `console.warn` |
 | Invalid `styleClass` token or unknown enum value | That setting skipped or defaulted; one `console.warn` |
 
@@ -275,7 +275,7 @@ At most one warning per cause per web resource per page. Never throw into the ho
 | Editing | Fluent `Field` + `Input`, error message when the value is invalid |
 | No text (URL set, both text properties blank) | Muted `—`; edit button when editable |
 | Not readable | `***` |
-| Unsafe URL | The stored text as plain text |
+| Unsafe URL | The stored text, trimmed, as plain text; edit button when editable |
 
 ---
 
@@ -285,7 +285,7 @@ At most one warning per cause per web resource per page. Never throw into the ho
 - Both modes are reachable with Tab, and open with Enter, as a native link does. A link styled as a button doesn't open with Space, which is correct for a link.
 - The focus outline is always visible and isn't removed by the defaults. The README tells projects not to remove it.
 - Text keeps at least 4.5:1 contrast in the defaults, in light and dark mode.
-- The edit button has `aria-label="Edit URL"`. The input is labelled by the form's field label, and its error is announced through Fluent `Field`.
+- The edit button has `aria-label="Edit URL"`. The input has `aria-label="URL"`, and its error is announced through Fluent `Field`.
 
 ---
 
@@ -301,6 +301,7 @@ controls/LinkButton/
 │   ├── LinkButtonControl.tsx    # state, editing, focus
 │   ├── LinkButtonView.tsx       # rendering
 │   ├── LinkButton.css           # defaults in @layer linkbutton-defaults
+│   ├── styles.ts                # injects project CSS once per name (module-scope)
 │   ├── data.ts                  # web resource store (module-scope cache)        [contract]
 │   └── logic/
 │       ├── types.ts             # shared types                                   [contract]
@@ -309,15 +310,17 @@ controls/LinkButton/
 │       ├── display.ts           # state resolution (§5.1, §5.8)                   [contract]
 │       ├── webResource.ts       # query, checks, SVG sniff                       [contract]
 │       ├── stylesheet.ts        # @import strip, @scope wrap                     [contract]
-│       ├── warnings.ts          # one console.warn per cause per page            [contract]
-│       └── notImplemented.ts    # stub helper; delete once nothing uses it
+│       └── warnings.ts          # one console.warn per cause per page            [contract]
 ├── tests/
 ├── examples/
 │   ├── linkbutton.link.example.css    # required deliverable (§7.4)
 │   ├── linkbutton.button.example.css  # required deliverable (§7.4)
 │   └── icon.external.example.svg      # required: external-link icon, currentColor, 16×16 viewBox (§8)
 ├── docs/requirements.md         # this file
-├── docs/decisions.md            # VERIFY outcomes
+├── docs/test-plan.md            # the independent test plan (§7.5)
+├── docs/user-guide.md           # §7.6
+├── docs/runbook.md              # §7.6
+├── docs/decisions.md            # VERIFY outcomes and dev test results
 ├── README.md
 └── solution/                    # WBLinkButton
 ```
@@ -335,18 +338,19 @@ controls/LinkButton/
 - **`display.ts`:**
   - Every §5.8 state.
   - The text fallback order, the tooltip rule, and `***` when the URL isn't readable.
-  - The edit button follows `isControlDisabled` and `security.editable`.
+  - The edit button follows `urlEditable` (which `index.ts` works out from `isControlDisabled` and `security.editable`).
   - No `target` for app links (`mailto`, `tel`, Office and Teams), whatever *Open in* says.
-  - The no-text state: a dash and no link when both text properties are blank, and a warning only when neither is configured.
+  - The no-text state: a dash and no link when both text properties are blank.
 - **`config.ts`:**
   - Web resource names, with and without a prefix, and with quotes, spaces and too much length.
   - `styleClass` tokens and enum defaults.
+  - The no-text warning only when *Display text* isn't bound and both text properties are blank.
 - **`webResource.ts`:**
   - Type checks (2 and 11), zero or two rows, the size limit, the SVG sniff with a BOM and an XML declaration, and Base64 decoding (through `@wb-pcf/shared`).
 - **`stylesheet.ts`:**
   - `@import` removal.
   - The `@scope` wrapper.
-  - Text containing `}` in strings and comments is wrapped, not parsed.
+  - `}` in strings, comments and unquoted `url(…)` is kept and not counted; unmatched `}` outside them are removed.
 - **The example stylesheets (§7.4):** a test reads both files from `examples/` and checks the following:
   - Each passes through `stylesheet.ts` unchanged apart from the `@scope` wrapper. That means no `@import`.
   - Each is under the 100 KB limit.
@@ -417,18 +421,18 @@ Each file must:
   | `--linkbutton-brand` | `#0067B1` (William Buck blue) | williambuck.com link colour; logo wordmark | button fill; link text in light mode | white on it 5.87:1; on white 5.87:1 ✓ |
   | `--linkbutton-brand-hover` | `#00528E` | derived: blue + 20% black | button hover; link hover text | white on it 8.1:1 ✓ |
   | `--linkbutton-brand-pressed` | `#004373` | derived: blue + 35% black | button pressed | white on it 10.2:1 ✓ |
-  | `--linkbutton-brand-dark` | `#4B98DB` (William Buck light blue) | williambuck.com button colour | link text in dark mode | on `#292929` 4.72:1 ✓ (the blue itself is only 2.48:1 ✗) |
+  | `--linkbutton-brand-dark` | `#4B98DB` (William Buck light blue) | williambuck.com button colour | link text, and the outline button's text and border, in dark mode | on `#292929` 4.72:1 ✓ (the blue itself is only 2.48:1 ✗) |
   | `--linkbutton-accent` | `#FFB941` (William Buck gold) | williambuck.com accent; logo underline | decorative accent only | on white 1.71:1 ✗ as text; on the blue 3.43:1; dark text `#242424` on it 9.07:1 |
 
-  - Declare these once at the top of each file as custom properties on the root, e.g. `:scope { --linkbutton-brand: #0067B1; … }`, so a project changes one place to rebrand.
+  - Declare these once at the top of each file as custom properties on the root, e.g. `:scope.linkbutton--link { --linkbutton-brand: #0067B1; … }`, so a project changes one place to rebrand.
   - **Gold is decoration, never text on a light background,** and never the only sign of hover or focus there (1.71:1).
-  - **Don't copy the website's button.** It puts white text on the light blue `#4B98DB`, which is only 3.08:1 and fails 4.5:1. The example button uses the darker brand blue `#0067B1` instead. The light blue is used only for link text in dark mode, where it passes. Uses that work: an underline on the link that echoes the logo, shown on hover alongside the colour change; a bottom accent bar on the blue button (3.43:1 against the blue); or dark text on a gold fill for a variant.
+  - **Don't copy the website's button.** It puts white text on the light blue `#4B98DB`, which is only 3.08:1 and fails 4.5:1. The example button uses the darker brand blue `#0067B1` instead. The light blue is used only for text and borders on the dark background, where it passes. Uses that work: an underline on the link that echoes the logo, shown on hover alongside the colour change; a bottom accent bar on the blue button (3.43:1 against the blue); or dark text on a gold fill for a variant.
   - Suggested looks:
     - **Link:** blue text, a gold underline on hover, and the text darkening to `--linkbutton-brand-hover`.
     - **Button:** a blue fill with white text and a gold bottom border, darker blue on hover and pressed.
     - The `primary` variant (§7.4) is that button. The default button in the file is an outline: white or neutral background, a blue border and blue text.
   - Use Fluent CSS variables for everything that isn't a brand colour (neutral backgrounds, strokes, focus outline), so the rest follows the app's theme.
-  - **Dark mode:** the blue fails as link text on the dark background (2.48:1), so link text switches to `--linkbutton-brand-dark` (`#4B98DB`) there. The button's white-on-blue passes in both modes and doesn't change. How the CSS knows the app is in dark mode is **VERIFY L-3**:
+  - **Dark mode:** the blue fails as link text on the dark background (2.48:1), so link text switches to `--linkbutton-brand-dark` (`#4B98DB`) there. The `primary` button's white-on-blue passes in both modes and doesn't change. The outline button's text and border switch to `--linkbutton-brand-dark`. How the CSS knows the app is in dark mode is **VERIFY L-3**:
     - Preferred: the app sets `color-scheme: dark`, so `color: light-dark(var(--linkbutton-brand), var(--linkbutton-brand-dark))` works.
     - Otherwise, a theme marker on an ancestor element.
     - Don't use `prefers-color-scheme`. The app's dark mode setting needn't match the operating system's.
@@ -458,7 +462,7 @@ The tests are written by a **separate agent** that never sees the implementation
   - If it believes a test contradicts this document, it stops and reports the test and the section to the product owner, who decides. The test agent then makes any change.
   - It sets the Jest coverage thresholds to 100% for `logic/` once the code exists, as ChoiceCounts does.
 - **Checking the tests:** when everything passes, a third fresh agent seeds deliberate faults into a copy of the implementation, about 20 of them, each a plausible bug against a specific requirement. It reports which faults the tests miss. Missed faults go back to the test agent. Mutation-testing packages such as Stryker would need approval, so this is done by hand.
-- **Not covered by these tests:** the React view, `index.ts` and the platform behaviour. Those are checked by the dev test matrix (§7.3) and the VERIFY spikes. Testing React components would need packages such as jsdom or Testing Library, which need approval.
+- **Not covered by these tests:** the React components (`LinkButtonControl.tsx`, `LinkButtonView.tsx`), `styles.ts`, `index.ts` and the platform behaviour. Those are checked by the dev test matrix (§7.3) and the VERIFY spikes. Testing React components would need packages such as jsdom or Testing Library, which need approval.
 
 ### 7.6 Required deliverable: user documentation
 
@@ -536,13 +540,15 @@ Answered on 14 December 2026, and built into the sections above:
 | Icon for the SMSF Matter link | External-link icon, *Match text colour* (§8) |
 | First column | `wbsuper_imanageurl` as a *Link*, its text bound to `wbsuper_imanageworkspacename` (§8) |
 
-**Amendments, 14 December 2026** (from the independent test plan's gaps G-01, G-05, G-17, G-19 and G-24):
+**Amendments, 14 December 2026** (from the independent test plan's gaps G-01, G-05, G-17, G-19, G-23 and G-24):
 
 | Question | Answer |
 |---|---|
 | Unmatched `}` in project CSS | Removed, so CSS can't escape `@scope` (§5.6) |
+| Where an `@import` rule ends | Its `;` outside strings, comments and brackets, or the end of a `{…}` block that comes first, or before a `}` that closes an enclosing block (§5.6) |
 | Form of the `href` | Browser-normalised, `new URL(…).href` (§5.1) |
 | Spaces in a URL | Plain spaces allowed; other whitespace and control characters still refused (§5.1) |
+| Enum values | Only `0`/`1` or `"0"`/`"1"`; anything else, unset included, gives the default and a warning (§4) |
 | `webresourcetype` | A number only (§5.5) |
 | Whitespace in an SVG's Base64 | Stripped from the data URI (§5.5) |
 
@@ -573,6 +579,15 @@ Answered on 14 December 2026, and built into the sections above:
 | Office `nft` links (new from a template, with a `\|s\|` save folder) | Refused: shown as plain text (§5.1) |
 | Case of the Office command (`OFE\|u\|…`) | Any case (§5.1) |
 | `\|` inside the address an Office link carries | Refused, so no `\|s\|` parameter can smuggle in an unchecked address; follows from refusing `nft` (§5.1) |
+| Office forms accepted | `ofe\|u\|`, `ofv\|u\|` and the short form only; the carried address must already be `http(s)` and is never given `https://` (§5.1) |
+
+**Amendments, 14 December 2026** (from the documentation review; they apply rules already decided):
+
+| Question | Answer |
+|---|---|
+| An unquoted `url(…)` in project CSS | One token up to its `)`, as the CSS tokenizer reads it (N-1), so `url({)}` can't hide a `}` that closes `@scope` (G-24). A quote straight after `url(` makes it a function with a string; `aurl(`, `1url(` and `\1url(` aren't `url(` (§5.6) |
+| C1 control characters (U+0080 to U+009F, including NEL) in a URL | Refused, like the other control characters (§5.1) |
+| Escape in the empty, editable box | Clears what was typed: the box stays, because the field is empty (§5.3) |
 
 Nothing is open. Any change from here on is an amendment: record it in the table above with its date, as the ChoiceCounts brief does.
 

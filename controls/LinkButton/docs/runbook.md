@@ -8,7 +8,7 @@ How to deploy the LinkButton control to William Buck's dev, UAT and prod environ
 
 What each option does, and every way the control can be used, is in the [user guide](user-guide.md). The behaviour is specified in [requirements.md](requirements.md).
 
-> **Status:** this runbook was written from the requirements before the control was built. Steps that depend on a platform check still to be done in dev are marked **(VERIFY L-n)**. After the dev checks, update those steps with what was found ([decisions.md](decisions.md)) and add screenshots.
+> **Status:** describes version 0.1.0 as built and tested. Steps that depend on a platform check still to be done in dev are marked **(VERIFY L-n)**. After the dev checks, update those steps with what was found ([decisions.md](decisions.md)) and add screenshots.
 
 Do each environment in order: dev, then UAT, then prod. Finish the checks in §6 before moving on.
 
@@ -137,7 +137,7 @@ In dev, open the SMSF Matter **main** form in the form designer, from inside the
 
 Run all of these in dev and **UAT**. In prod, run checks 1, 2 and 6.
 
-1. Open a matter that has an iManage URL and a workspace name. The field shows the **workspace name** as a blue link, with the external-link icon to its right. The link is only as wide as its text; it doesn't stretch across the column. Hover over it: the tooltip shows the full URL, and a gold underline appears.
+1. Open a matter that has an iManage URL and a workspace name. The field shows the **workspace name** as a blue link, with the external-link icon to its right. The link is only as wide as its text; it doesn't stretch across the column. Hover over it: the tooltip shows the full URL, the text turns darker blue, and its underline becomes a thicker gold line.
 2. Select the link. The iManage workspace opens in a **new tab**, and the matter stays open in the original tab.
 3. Open a matter with a URL but **no workspace name**. The field shows a muted **"—"** and no link. If you can edit the matter, the edit button is still there.
 4. Open a matter with **no URL**. If you can edit it, you see an empty text box. On a read-only or inactive matter you see "—".
@@ -184,12 +184,12 @@ The example stylesheets define named variants. Type the name in **Style class**:
 
 | Stylesheet | Style class | Look |
 |---|---|---|
-| link | *(blank)* | Blue text, gold underline on hover |
+| link | *(blank)* | Blue text with a thin underline; the underline turns gold on hover |
 | link | `subtle` | No underline until hover; for links inside dense sections |
 | button | *(blank)* | Outline button: white or neutral background, blue border and text |
 | button | `primary` | Solid blue button, white text, gold bottom edge; darker blue on hover and when pressed |
 
-Separate several class names with spaces. Each must be a plain CSS class name (letters, digits, `-`, `_`). Others are ignored, with a console message.
+Separate several class names with spaces. Each must be a plain CSS class name: ASCII letters, digits, `-` and `_`, not starting with a digit or with two hyphens. Others are ignored, with a console message.
 
 ## 8. Changing the look
 
@@ -208,7 +208,7 @@ Edit the project's **copy** (for example `wbsuper_LinkButton.link.css`), never t
 - **Keep contrast at 4.5:1** or more for text, in light and dark mode. The [user guide](user-guide.md#styling) lists the colours that pass.
 - **Target only the control's classes** (listed in the [user guide](user-guide.md#class-reference)). The control limits every rule in the file to itself, so a rule such as `a { color: red }` can't restyle the rest of the form. It also can't style anything outside the control.
 - **Don't:**
-  - use `@import`. The control removes it, with a console message.
+  - use `@import`. The control removes every `@import` rule, and the text `@import` in comments and strings, with one console message giving the count. A `}` that closes nothing is removed too.
   - use `!important`. It isn't needed, because the stylesheet always wins over the control's default look.
   - remove the focus outline. Keyboard users need it.
 - **Width:** the control is as wide as its text. To give a button a fixed or minimum width, add for example `:scope.wide .linkbutton__anchor { min-width: 200px; }`, then type `wide` in Style class.
@@ -217,6 +217,7 @@ Edit the project's **copy** (for example `wbsuper_LinkButton.link.css`), never t
 
 - **Use a single-colour SVG** with `fill="currentColor"`, and with `width`, `height` and `viewBox` set. Then choose Icon style **Match text colour**, so the icon follows the text colour.
 - **For a multi-colour SVG,** such as a product logo, choose **Original colours**. Check its colours in dark mode, and check that you're allowed to use the logo.
+- **Start the file with `<svg`.** Only whitespace, an XML declaration (`<?xml …?>`), comments and a DOCTYPE may come before it. Any other processing instruction, such as `<?xml-stylesheet …?>`, makes the control treat the file as not an SVG.
 - **Keep files small.** The limit is 100 KB. SVGs exported from design tools often carry metadata that can be removed.
 - **Scripts in SVGs never run.** The control draws the file as an image or a mask, never as page markup. A script, an `onload` handler or other code in the file is ignored.
 
@@ -226,16 +227,16 @@ The two example files only style their own mode, so you can paste both into one 
 
 ## 9. Troubleshooting
 
-Open the browser's developer tools (F12), go to **Console**, and reload the form. The control logs one line per problem, once per page, and each line names the web resource or setting involved.
+Open the browser's developer tools (F12), go to **Console**, and reload the form. The control logs one line per problem, once per page, and each line names the web resource or setting involved. Each line starts with `LinkButton:`.
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Link button isn't in the component list | The column's format isn't URL, or `WBLinkButton` isn't imported | §2, §4 |
 | The link shows the column name, e.g. "wbsuper_imanageworkspacename" | Display text was typed as a static value instead of bound | §5: tick **Bind to table column** |
 | "—" instead of a link, but the matter has a URL | The workspace name is blank on this matter, and Fallback text is blank | Fill in the workspace name, or set a Fallback text |
-| The URL shows as plain text, not a link | The URL isn't allowed: it's not a web, email, phone, Office or Teams link, or it's malformed (e.g. `javascript:`, a `/` path, `file:`) | Fix the URL. The console says why it was refused |
-| The link works but looks plain | The CSS web resource name is wrong, the web resource isn't published, its type isn't Style Sheet (CSS), it's over 100 KB, or the user can't read web resources | Check the console line, §3.1 and §3.4 |
-| No icon | The icon name is wrong, it isn't published, its type isn't Vector format (SVG), the file isn't an SVG, or it's over 100 KB | Check the console line and §3.2 |
+| The URL shows as plain text, not a link | The URL isn't allowed: it's not a web, email, phone, Office or Teams link, or it's malformed. Examples: `javascript:`, a `/` path, `file:`, an address with a port but no scheme, a tab, line break or invisible character (e.g. a zero-width space), or an Office `nft` link or one whose address contains `\|` | Fix the URL. The console says why it was refused |
+| The link works but looks plain | The CSS web resource name is wrong, the web resource isn't published, its type isn't Style Sheet (CSS), it's over 100 KB, the user can't read web resources, the name matches more than one web resource, the file is empty or not UTF-8 text, or the request failed or took more than 10 seconds (reload the page to retry) | Check the console line, §3.1 and §3.4 |
+| No icon | The icon name is wrong, it isn't published, its type isn't Vector format (SVG), the file isn't an SVG (something other than an XML declaration, comments or a DOCTYPE comes before `<svg`), it's over 100 KB, the name matches more than one web resource, the file is empty or not UTF-8 text, or the request failed or took more than 10 seconds (reload the page to retry) | Check the console line and §3.2 |
 | The icon is a solid shape | A multi-colour SVG with Icon style **Match text colour** | Set Icon style to **Original colours** (§8.2) |
 | Changes to the stylesheet don't show | The browser cached the old file | Publish, then hard-reload (Ctrl+Shift+R) or open an InPrivate window |
 | The styles leak or don't apply | Selectors that don't use the control's classes, or `@import` (removed) | §8.1 |
@@ -247,7 +248,7 @@ Open the browser's developer tools (F12), go to **Console**, and reload the form
 
 - **Forms only:** the control works on form fields. It doesn't format views or subgrids, which is GridFormatter's job.
 - **One URL per control:** a field shows one link or button.
-- **Accepted links:** web (`http`, `https`, or an address without a scheme, which is treated as `https://`), email (`mailto:`), phone (`tel:`), Word, Excel and PowerPoint (`ms-word:`, `ms-excel:`, `ms-powerpoint:`, with a web document address), and Teams (`msteams:`). Paths within the app, such as `/main.aspx…`, aren't links.
+- **Accepted links:** web (`http`, `https`, or an address without a scheme, which is treated as `https://`), email (`mailto:`), phone (`tel:`), Word, Excel and PowerPoint (`ms-word:`, `ms-excel:`, `ms-powerpoint:`, as `ofe|u|<address>`, `ofv|u|<address>` or the short form, where the address is http or https and contains no `|`; "new from template" (`nft`) links aren't accepted), and Teams (`msteams:`). Paths within the app, such as `/main.aspx…`, aren't links. An address with a port needs its scheme: `https://host:8080/…`.
 - **Web resources are cached** by the browser. After changing one, users need a reload to see it.
 - **Long text** is cut off with "…" when it doesn't fit the column. The full text and URL are in the tooltip.
 

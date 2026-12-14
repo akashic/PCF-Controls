@@ -19,7 +19,7 @@
  * - The button is as wide as its text and icon. To give it a fixed or minimum width,
  *   add a variant, e.g.  :scope.linkbutton--button.wide .linkbutton__anchor { min-width: 200px; }
  * - Classes used (see the user guide's class reference): linkbutton--button,
- *   linkbutton__anchor, linkbutton__text, linkbutton__icon.
+ *   linkbutton__anchor, linkbutton__icon, and the variant class primary.
  *
  * To rebrand, change only the colours in the first rule. Keep text contrast at 4.5:1
  * or more against the background, in light and dark mode.

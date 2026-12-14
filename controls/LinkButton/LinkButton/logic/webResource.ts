@@ -23,7 +23,7 @@ export function webResourceQuery(name: string): string {
 }
 
 export type WebResourceProblem =
-  /** no rows, or a response that isn't `{ entities: [...] }` */
+  /** no rows, a response that isn't `{ entities: [...] }`, or a single row that isn't an object (N-11) */
   | "notFound"
   /** more than one row */
   | "ambiguous"
@@ -44,7 +44,7 @@ export type WebResourceResult =
       readonly ok: true;
       readonly kind: "svg";
       readonly name: string;
-      /** `data:image/svg+xml;base64,<content>`, using the stored Base64 unchanged. */
+      /** `data:image/svg+xml;base64,<content>`, using the stored Base64 with all whitespace removed (product owner, 14 Dec 2026). */
       readonly dataUri: string;
     }
   | {

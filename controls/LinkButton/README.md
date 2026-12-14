@@ -37,7 +37,7 @@ A virtual (React, Fluent 9) **field control for URL columns** in model-driven ap
 | Icon web resource | full web resource name | — | An SVG shown after the text. Optional |
 | Icon style | Match text colour / Original colours | Match text colour | How the icon is coloured |
 
-Accepted links: `http`, `https` (or an address without a scheme, treated as `https://`), `mailto`, `tel`, `msteams`, and `ms-word`, `ms-excel` and `ms-powerpoint` carrying a web document address. Anything else shows as plain text.
+Accepted links: `http`, `https` (or an address without a scheme, treated as `https://`), `mailto`, `tel`, `msteams`, and `ms-word`, `ms-excel` and `ms-powerpoint` carrying a web document address (`ofe|u|…`, `ofv|u|…` or the short form; not `nft`). Anything else, or an address containing a tab, line break or invisible character, shows as plain text. The link opens the browser-normalised address (`new URL().href`).
 
 ## Development
 

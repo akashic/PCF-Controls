@@ -6,7 +6,7 @@ Everything the LinkButton control can do: its two display modes, where its text 
 
 Deployment and setup steps are in the [runbook](runbook.md). The precise behaviour is in [requirements.md](requirements.md).
 
-> **Status:** written from the requirements before the control was built. Items marked **(VERIFY L-n)** depend on platform checks still to be done in dev. Screenshots in light and dark mode are added after those checks.
+> **Status:** describes version 0.1.0 as built and tested. Items marked **(VERIFY L-n)** depend on platform checks still to be done in dev. Screenshots in light and dark mode are added after those checks.
 
 ## Contents
 
@@ -107,10 +107,17 @@ The icon is an SVG web resource in the project's solution, named in **Icon web r
   | **Original colours** | the image as it is | the SVG's own colours, which don't change | multi-colour icons and logos |
 
   A multi-colour SVG in Match text colour becomes a single-colour silhouette. Switch to Original colours if that's not what you want.
-- **Size:** by default the icon is the height of the text (1em). The project's stylesheet can change it.
+- **Size:** by default the icon is the height of the text (1em) in a link, and 16 px in a button. The project's stylesheet can change it.
 - **Loading:** the link shows straight away, and the icon appears a moment later. Its space is kept, so the text doesn't jump.
 - **Safety:** the SVG is shown as an image, never as page code, so any script inside an SVG file can't run.
-- **If it can't be shown,** the link shows without an icon, and one console message explains why. That happens when the name is wrong, the file isn't an SVG, it's larger than 100 KB, or the user can't read it.
+- **If it can't be shown,** the link shows without an icon, and one console message explains why. That happens when:
+  - the name is wrong, or matches more than one web resource;
+  - its type isn't Vector format (SVG);
+  - the file is empty, isn't an SVG, or is larger than 100 KB;
+  - the user can't read it;
+  - it doesn't load within 10 seconds.
+
+  An SVG may have only whitespace, an XML declaration (`<?xml …?>`), comments and a DOCTYPE before `<svg`. Any other processing instruction, such as `<?xml-stylesheet …?>`, makes it "not an SVG". A failed load isn't retried until the page is reloaded.
 
 ## 6. Width and long text
 
@@ -140,6 +147,9 @@ Details:
 - Upper and lower case don't matter: `HTTPS://`, `Mailto:` and `MS-WORD:` all work.
 - Spaces are fine after the scheme, for example `tel:+61 3 9600 4000`, a `mailto:` subject, or a document called `My Doc.docx`. A space in a web site's name isn't (§7.2).
 - Office links (Word, Excel, PowerPoint) are accepted only if the document address inside them is itself a web address (`https://…` or `http://…`).
+- Office links take the form `ms-word:ofe|u|<address>` (open for editing), `ms-word:ofv|u|<address>` (read-only), with `ofe` or `ofv` in any case, or the short form `ms-word:<address>`. The address can't contain `|`: write a pipe in a file name as `%7C`.
+- An address with a port but no scheme, such as `www.example.com:8080/x`, is read as having the scheme `www.example.com:`, so it's refused. Write `https://www.example.com:8080/x`. An address starting with `//` is treated as `https://…`.
+- The link opens the address as the browser writes it: the scheme in lower case, an international domain name in punycode, and spaces in a web address as `%20`. The tooltip shows that form. The stored value isn't changed.
 - A Teams web address such as `https://teams.microsoft.com/l/…` is an ordinary web link. It opens in the browser, which then offers to open Teams.
 - The first time a desktop app is opened from a link, the browser may ask "Open Microsoft Word?". Users can tick "Always allow" **(VERIFY L-5)**.
 
@@ -157,7 +167,8 @@ Anything else is shown as **plain text, not a link**, with one console message f
 | `ms-word:ofe\|u\|javascript:…` | An Office link must carry a web address |
 | `ms-word:nft\|u\|…\|s\|…` | "New from template" links aren't supported; only open (`ofe`) and read-only (`ofv`) |
 | `https://exa mple.com` | A web site's name can't contain a space |
-| An address containing a tab or line break | Often a sign of a pasted or tampered value |
+| `ms-word:ofe\|u\|https://…/d.docx\|s\|…` | The address an Office link carries can't contain `\|` |
+| An address containing a tab, a line break, a no-break space or other whitespace that isn't a plain space, a control character, or an invisible character (a zero-width space, a right-to-left override and other Unicode "default ignorable" characters) | Often a sign of a pasted or tampered value, and a known way to disguise a link. A byte-order mark at the very start or end is ignored |
 
 ## 8. New tab or same tab
 
@@ -179,7 +190,7 @@ When the user is allowed to edit the field, a small **edit button** (a pencil) s
 |---|---|
 | Select the edit button | The link becomes a text box holding the URL, ready to type |
 | **Enter**, or move focus out of the box | Saves, if the value is valid: the link shows the new URL, and the form shows unsaved changes. Save the record as usual |
-| **Escape** | Cancels; the URL is unchanged |
+| **Escape** | Cancels; the URL is unchanged. In the empty box shown for a blank URL, Escape clears what you typed |
 | Clear the box, then Enter | Empties the URL. If the column is required, the form asks for a value when saving |
 | An invalid value, then Enter | The message **"Enter a web address, or a mailto, tel, Office or Teams link"** shows under the box, and nothing is saved. Fix the value or press Escape |
 | A value longer than the column allows | **"This web address is too long"** |
@@ -218,7 +229,7 @@ When the user is allowed to edit the field, a small **edit button** (a pencil) s
 2. **The project's stylesheet** (**CSS web resource**) overrides the defaults. Any rule in it wins, without `!important`.
 3. **Style class** picks a variant defined in that stylesheet, for example `subtle` or `primary`. Separate several class names with spaces.
 
-The control limits every rule in the stylesheet to itself, so the stylesheet can't change anything else on the form. `@import` lines are removed.
+The control limits every rule in the stylesheet to itself, so the stylesheet can't change anything else on the form. `@import` rules are removed, and so is the text `@import` inside comments and strings, with one console message giving the count. (`@imports` and `@import-foo` aren't `@import`, and are kept.) A `}` that closes nothing is removed too, so a stray brace can't end the control's scope early.
 
 ### 12.2 The William Buck example stylesheets
 
@@ -226,7 +237,7 @@ The repo provides two ready-to-use files, which the project copies into its own 
 
 | File | Mode | Default look | Variant |
 |---|---|---|---|
-| `linkbutton.link.example.css` | Link | Blue `#0067B1` text, gold `#FFB941` underline on hover, darker blue `#00528E` on hover; light blue `#4B98DB` in dark mode | `subtle`: no underline until hover |
+| `linkbutton.link.example.css` | Link | Blue `#0067B1` text with a thin underline; on hover, darker blue `#00528E` with a thicker gold `#FFB941` underline; light blue `#4B98DB` in dark mode | `subtle`: no underline until hover |
 | `linkbutton.button.example.css` | Button | Outline: neutral background, blue border and text | `primary`: solid blue with white text and a gold bottom edge; `#00528E` on hover, `#004373` when pressed |
 
 The William Buck colours, and where each can be used:
@@ -245,17 +256,17 @@ These class names are the control's public interface for stylesheets. They only 
 |---|---|---|
 | `linkbutton` | the whole control | always |
 | `linkbutton--link` / `linkbutton--button` | the whole control | Display as is Link / Button |
-| `linkbutton--has-icon` | the whole control | an icon is set |
-| `linkbutton--editing` | the whole control | the edit box is open |
+| `linkbutton--has-icon` | the whole control | an icon is set and is loading or has loaded (not when it fails to load) |
+| `linkbutton--editing` | the whole control | the edit box is shown (while editing, or for a blank URL on an editable field) |
 | *your Style class names* | the whole control | set in Style class |
 | `linkbutton__anchor` | the link, `<a>` | a link or button is shown |
 | `linkbutton__text` | the text inside the link | a link or button is shown |
-| `linkbutton__icon` | the icon | an icon has loaded |
+| `linkbutton__icon` | the icon | an icon is loading (an empty placeholder that keeps its space) or has loaded |
 | `linkbutton__icon--mask` / `linkbutton__icon--image` | the icon | Match text colour / Original colours |
 | `linkbutton__plain` | plain text | the URL isn't an accepted link |
 | `linkbutton__empty` | "—" or "\*\*\*" | no URL, no text, or not readable |
-| `linkbutton__edit` | the edit button | the field is editable |
-| `linkbutton__input` | the edit box | the edit box is open |
+| `linkbutton__edit` | the edit button | the field is editable and a link, plain text or "—" is shown |
+| `linkbutton__input` | the edit box | the edit box is shown |
 
 How to write rules for these classes:
 - Write variants with `:scope`, for example `:scope.primary .linkbutton__anchor { … }`.
@@ -269,7 +280,7 @@ How to write rules for these classes:
 | Tab | moves to it | moves to it | moving out saves |
 | Enter | opens the URL | opens the edit box | saves |
 | Space | (a link doesn't open with Space) | opens the edit box | types a space |
-| Escape | — | — | cancels |
+| Escape | — | — | cancels (in the box for a blank URL: clears what you typed) |
 
 - **Screen readers** read the link text, plus "(opens in a new tab)" for new-tab web links. Icons are decorative and aren't read.
 - The edit button is read as **"Edit URL"**, and an error message under the edit box is announced.
@@ -301,6 +312,7 @@ How to write rules for these classes:
 
 Web resource names:
 - Use the **full** name, including the project's publisher prefix and anything after it, exactly as shown in the solution.
+- A valid name is the prefix, `_`, then 1 to 250 letters, digits, `_`, `.`, `/` or `-`, with no spaces or quotes. Spaces at either end are ignored.
 - An invalid name is ignored, with a console message, and the control carries on without it.
 
 ## 16. Recipes

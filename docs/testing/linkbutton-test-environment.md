@@ -10,11 +10,12 @@ Run this with `DATAVERSE_URL` and `DATAVERSE_TOKEN` set (see the [GridFormatter 
 node scripts/test-env/create-smsf-tables.mjs             # if SMSF Matter doesn't exist yet
 node scripts/test-env/create-linkbutton-test-setup.mjs   # columns, web resources, sample values
 node scripts/test-env/create-linkbutton-test-setup.mjs --reset   # put the sample values back after editing them
+dotnet build controls/LinkButton/solution -c Release
+pac solution import --path controls/LinkButton/solution/bin/Release/WBLinkButton.zip --publish-changes
+node scripts/test-env/add-linkbutton-to-smsf-form.mjs     # both placements on the Information form
 ```
 
-What the script doesn't do:
-- **Import the control.** Do that with `dotnet build controls/LinkButton/solution -c Release`, then `pac solution import --path controls/LinkButton/solution/bin/Release/WBLinkButton.zip --publish-changes`.
-- **Put it on the form.** Do that in the form designer (below), because binding *Display text* there is how VERIFY L-1 is proved.
+The setup script doesn't import the control or change the form; the last three commands do. Placing the control by script (form XML) proves that a bound *Display text* works at runtime, but not that a maker can bind it in the form designer. That half of VERIFY L-1 needs a pass in the designer (below).
 
 ## What's there
 
@@ -46,7 +47,7 @@ One case per matter. *iManage URL* uses the first placement (Link, Display text 
 |---|---|---|
 | `00224570-27` | `https://www.example.com/…/00224570-27`, name "Gregg Family Super Fund FY27" → **link** with the external icon; opens a new tab | `ms-word:ofe\|u\|https://…/LinkButton test.docx` (spaces) → **button**; hands off to Word, no tab |
 | `00100170-25` | URL set, **no name** → muted **—** and no link, with the edit button | `mailto:…?subject=SMSF 00100170-25` (a space) → opens the mail app |
-| `00100170-27` | `example.com/…` (no scheme) with a 140-character name → link to `https://example.com/…`, **cut off with an ellipsis**; the tooltip shows the full name and the address | `tel:+61 3 9600 4000` (spaces) → opens the phone app |
+| `00100170-27` | `example.com/…` (no scheme) with a 142-character name → link to `https://example.com/…`, **cut off with an ellipsis**; the tooltip shows the full name and the address | `tel:+61 3 9600 4000` (spaces) → opens the phone app |
 | `00100270-25` | `javascript:alert(…)` → **plain text**, no link, one console warning | `/main.aspx?…` → **plain text** (an app-relative path), one warning |
 | `00100270-27` | **empty** → the edit box on an editable form, **—** on a read-only one | `msteams:/l/chat/…` → opens Teams |
 | `00100370-25` | `https://www.example.com/imanage/a b` with the name "iM" → a short link; its address has `%20` (the href is normalised) | `ms-excel:ofe\|u\|https://…/Fees.xlsx` → hands off to Excel |
@@ -54,7 +55,16 @@ One case per matter. *iManage URL* uses the first placement (Link, Display text 
 
 The SharePoint addresses point at `ggregg.sharepoint.com/sites/test`, where those documents don't exist. Office opens and says it can't find the file, which still proves the hand-off. Put a real document there to see it open.
 
-## Put the control on the form
+## The control on the form
+
+`add-linkbutton-to-smsf-form.mjs` puts three fields under FY on the **Information** form (form id `702b23f9-c66d-40f2-94ae-6533f70816e8`), each in its own row:
+- **iManage Workspace Name**, a plain text field, so you can edit the name and watch the link text follow it;
+- **iManage URL** (labelled "iManage"), with LinkButton;
+- **Document URL** (labelled "Document"), with LinkButton.
+
+LinkButton is set for web, tablet and phone, with the settings in the table below. Re-running the script restores them. Deployed in `LowCode` on 14 Dec 2026, with `WBLinkButton` 0.1.0 unmanaged.
+
+To do the same in the form designer, which is the designer half of VERIFY L-1:
 
 1. Import `WBLinkButton` (above).
 2. Open the SMSF Matter **Information** form in the form designer, from the `WBSuperTest` solution.

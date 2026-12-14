@@ -3,7 +3,7 @@
 // - a test-only second URL column, wbsuper_documenturl, for Button mode and the mailto, tel, Teams and Office cases;
 // - the web resources the placements use (copies of controls/LinkButton/examples) and a few for the failure cases;
 // - values on the seven test matters, one case per matter (docs/testing/linkbutton-test-environment.md).
-// It doesn't import WBLinkButton or change the form: binding Display text in the form designer proves VERIFY L-1.
+// It doesn't import WBLinkButton or change the form: add-linkbutton-to-smsf-form.mjs places the control.
 // Idempotent: existing columns are left alone, web resources are updated to match the files, and a matter's values
 // are written only while both URL columns are blank, so manual edits survive. --reset rewrites the sample values.
 // Usage: node scripts/test-env/create-linkbutton-test-setup.mjs [--solution WBSuperTest] [--reset]

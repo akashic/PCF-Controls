@@ -34,7 +34,7 @@ const isInvisible = (code: number): boolean => INVISIBLE.some(([first, last]) =>
 
 /**
  * Whitespace other than the plain space (tab, line breaks, no-break space and the other
- * Unicode spaces), a C0 control character, DEL, or an invisible character. Plain spaces are allowed (product owner,
+ * Unicode spaces), a C0 or C1 control character, DEL, or an invisible character. Plain spaces are allowed (product owner,
  * 14 Dec 2026): they appear in phone numbers, mailto subjects and file names, and can't hide
  * a scheme, because a scheme can't contain one.
  */
@@ -42,7 +42,7 @@ function hasDisallowedCharacter(value: string): boolean {
   for (const char of value) {
     // for…of yields whole code points, so codePointAt(0) is always defined.
     const code = char.codePointAt(0)!;
-    if (code < 0x20 || code === 0x7f || isInvisible(code) || (char !== " " && /\s/.test(char))) return true;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f) || isInvisible(code) || (char !== " " && /\s/.test(char))) return true;
   }
   return false;
 }
