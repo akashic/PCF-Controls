@@ -18,25 +18,43 @@ const unsafe = (value: string): CorpusEntry => ({ value, cls: "unsafe" });
 /** Every URL from the plan's §2.1, labelled by what the control must do with it. */
 const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
-/** N-4 (decided 14 Dec 2026): invisible formatting characters that make a URL unparseable. */
-export const INVISIBLE_FORMATTING: readonly number[] = [
-  0xad,
-  0x61c,
-  0x180e,
-  ...range(0x200b, 0x200f),
-  ...range(0x202a, 0x202e),
-  ...range(0x2060, 0x2064),
-  ...range(0x2066, 0x2069),
-  0xfeff,
+/**
+ * N-4 and N-14 (decided 14 Dec 2026): Unicode's Default_Ignorable_Code_Point property
+ * (Unicode 18, as Node 26 reports it), as inclusive ranges. Any of these inside a URL
+ * makes it unparseable. URL-099 checks this list against `\p{Default_Ignorable_Code_Point}`.
+ */
+export const DEFAULT_IGNORABLE_RANGES: readonly (readonly [number, number])[] = [
+  [0xad, 0xad],
+  [0x34f, 0x34f],
+  [0x61c, 0x61c],
+  [0x115f, 0x1160],
+  [0x17b4, 0x17b5],
+  [0x180b, 0x180f],
+  [0x200b, 0x200f],
+  [0x202a, 0x202e],
+  [0x2060, 0x206f],
+  [0x3164, 0x3164],
+  [0xfe00, 0xfe0f],
+  [0xfeff, 0xfeff],
+  [0xffa0, 0xffa0],
+  [0xfff0, 0xfff8],
+  [0x1bca0, 0x1bca3],
+  [0x1d173, 0x1d17a],
+  [0xe0000, 0xe0fff],
 ];
-const INVISIBLE_SET: ReadonlySet<number> = new Set(INVISIBLE_FORMATTING);
 
-/** True if `value` holds any N-4 invisible formatting character. */
-export const hasInvisibleFormatting = (value: string): boolean => [...value].some((ch) => INVISIBLE_SET.has(ch.codePointAt(0) ?? -1));
+/** Every code point in DEFAULT_IGNORABLE_RANGES. */
+export const DEFAULT_IGNORABLE: readonly number[] = DEFAULT_IGNORABLE_RANGES.flatMap(([from, to]) => range(from, to));
+const DEFAULT_IGNORABLE_SET: ReadonlySet<number> = new Set(DEFAULT_IGNORABLE);
+
+/** True if `value` holds any default-ignorable code point (N-4, N-14). */
+export const hasInvisibleFormatting = (value: string): boolean => [...value].some((ch) => DEFAULT_IGNORABLE_SET.has(ch.codePointAt(0) ?? -1));
 
 /** Zero-width space and right-to-left override, for the N-4 examples. */
 export const ZWSP = String.fromCharCode(0x200b);
 export const RLO = String.fromCharCode(0x202e);
+/** TAG LATIN CAPITAL LETTER A (U+E0041), an astral default-ignorable character (N-14). */
+export const TAG_A = String.fromCodePoint(0xe0041);
 
 export const URL_CORPUS: readonly CorpusEntry[] = [
   web("https://example.com/path?q=1#f"),
@@ -112,6 +130,9 @@ export const URL_CORPUS: readonly CorpusEntry[] = [
   unsafe(`https://exa${ZWSP}mple.com`),
   unsafe(`https://x.com/${RLO}fdp.exe`),
   unsafe(`tel:+61${String.fromCharCode(0xad)}3`),
+  unsafe(`https://x.com/a${TAG_A}b`),
+  unsafe(`https://x.com/a${String.fromCodePoint(0x1d173)}b`),
+  unsafe(`https://exa${String.fromCharCode(0x34f)}mple.com`),
 ];
 
 export const ALLOWED_PROTOCOLS: ReadonlySet<string> = new Set([
@@ -182,7 +203,7 @@ export function safeHrefProblems(value: unknown, result: UrlCheck): string[] {
       problems.push(`(g) accepted ${JSON.stringify(value)}, which has whitespace other than U+0020, or a control character (G-05)`);
     }
     if (hasInvisibleFormatting(value.trim())) {
-      problems.push(`(h) accepted ${JSON.stringify(value)}, which has an invisible formatting character (N-4)`);
+      problems.push(`(h) accepted ${JSON.stringify(value)}, which has a default-ignorable character (N-4, N-14)`);
     }
     let expected: string | undefined;
     try {
@@ -235,6 +256,8 @@ export const URL_FUZZ_TOKENS: readonly string[] = [
   RLO,
   String.fromCharCode(0xad),
   String.fromCharCode(0x2066),
+  TAG_A,
+  String.fromCharCode(0xfe0f),
   "@",
   "#",
   "?",

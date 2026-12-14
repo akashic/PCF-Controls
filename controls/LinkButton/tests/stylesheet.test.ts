@@ -227,9 +227,21 @@ describe("prepareStylesheet: @import", () => {
     expect(prepare(css)).toStrictEqual({ css: wrap(css), removedImports: 0 });
   });
 
-  describe("assumes G-23(d) and N-12: other at-rules that start with 'import' are kept as written", () => {
-    test.each(["@imports x;", "@import-foo x;"])("CSS-015: %j", (css) => {
+  describe("N-12 (decided 14 Dec 2026): an at-rule whose name only starts with 'import' isn't @import, so it's kept", () => {
+    test.each(["@imports x;", "@import-foo x;", "@IMPORTS x; .a{}", "@import_x y;", "@import2 y;"])("CSS-015: %j", (css) => {
       expect(prepare(css)).toStrictEqual({ css: wrap(css), removedImports: 0 });
+    });
+  });
+
+  describe("N-15 (decided 14 Dec 2026): @import text inside a removed rule goes with it, uncounted", () => {
+    test.each([
+      ['@import "@import";', ""],
+      ['@import url("/*@import*/x.css");', ""],
+      ["@import /* @import */ url(x.css); .c{}", " .c{}"],
+      ["@import url(x) { a:'@IMPORT' } .b{}", " .b{}"],
+      ['.a{@import "@import"} .b{}', ".a{} .b{}"],
+    ])("CSS-043: %j", (css, expected) => {
+      expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: 1 });
     });
   });
 

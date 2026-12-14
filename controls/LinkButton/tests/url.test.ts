@@ -1,7 +1,7 @@
 import { checkEdit, checkUrl, EDIT_MESSAGES } from "../LinkButton/logic/url";
 import type { UrlCheck } from "../LinkButton/logic/url";
 import { expectFast, mulberry32, randomString, thrownBy } from "./helpers/fixtures";
-import { INVISIBLE_FORMATTING, prefixed, RLO, safeHrefProblems, URL_CORPUS, URL_FUZZ_TOKENS, ZWSP } from "./helpers/urls";
+import { DEFAULT_IGNORABLE, DEFAULT_IGNORABLE_RANGES, prefixed, RLO, safeHrefProblems, TAG_A, URL_CORPUS, URL_FUZZ_TOKENS, ZWSP } from "./helpers/urls";
 
 // docs/test-plan.md §2.1 and §2.2. IDs match the plan.
 
@@ -328,42 +328,72 @@ describe("checkUrl: spaces and normalising (G-01, G-05)", () => {
   });
 });
 
-describe("checkUrl: invisible formatting characters (N-4, decided 14 Dec 2026)", () => {
+describe("checkUrl: default-ignorable characters (N-4, N-13, N-14, decided 14 Dec 2026)", () => {
   const hex = (code: number): string => "U+" + code.toString(16).toUpperCase().padStart(4, "0");
+  const isDefaultIgnorable = (code: number): boolean => /\p{Default_Ignorable_Code_Point}/u.test(String.fromCodePoint(code));
+  const positions = (ch: string): string[] => [
+    `https://exa${ch}mple.com`,
+    `https://x.com/a${ch}b`,
+    `https://x.com/?q=a${ch}b`,
+    `www.exa${ch}mple.com`,
+    `tel:+61${ch}3`,
+    `mailto:a@b.c?subject=a${ch}b`,
+    `ms-word:ofe|u|https://sp/a${ch}.docx`,
+    `msteams:/l/chat/0/0?users=a${ch}@example.com`,
+  ];
+  const notUnparseable = (values: string[]): { value: string; result: UrlCheck }[] =>
+    values.map((value) => ({ value, result: checkUrl(value) })).filter(({ result }) => result.ok || result.problem !== "unparseable");
 
   test.each([
     ["the zero-width space example", `https://exa${ZWSP}mple.com`],
     ["the right-to-left override example", `https://x.com/${RLO}fdp.exe`],
+    ["a tag character (U+E0041)", `https://x.com/a${TAG_A}b`],
+    ["U+1D173", `https://x.com/a${String.fromCodePoint(0x1d173)}b`],
   ])("URL-096: %s is unparseable", (_label, value) => {
     expect(checkUrl(value)).toStrictEqual(fail("unparseable"));
   });
 
-  test.each(INVISIBLE_FORMATTING.map((code) => [hex(code), String.fromCharCode(code)]))(
+  // The first and last code point of every range, plus a tag letter.
+  const samples = [...new Set([...DEFAULT_IGNORABLE_RANGES.flat(), 0xe0041])];
+  test.each(samples.map((code) => [hex(code), String.fromCodePoint(code)]))(
     "URL-096: %s anywhere inside an otherwise allowed URL is unparseable",
     (_label, ch) => {
-      const values = [
-        `https://exa${ch}mple.com`,
-        `https://x.com/a${ch}b`,
-        `https://x.com/?q=a${ch}b`,
-        `www.exa${ch}mple.com`,
-        `tel:+61${ch}3`,
-        `mailto:a@b.c?subject=a${ch}b`,
-        `ms-word:ofe|u|https://sp/a${ch}.docx`,
-        `msteams:/l/chat/0/0?users=a${ch}@example.com`,
-      ];
-      const wrong = values.map((value) => ({ value, result: checkUrl(value) })).filter(({ result }) => result.ok || result.problem !== "unparseable");
-      expect(wrong).toEqual([]);
+      expect(notUnparseable(positions(ch))).toEqual([]);
     },
   );
 
-  // Visible neighbours of the listed characters aren't in the set, so they're unaffected.
-  test.each([0xac, 0xae, 0x61b, 0x1810, 0x2010, 0x2027, 0x2030, 0x2070].map((code) => [hex(code), String.fromCharCode(code)]))(
-    "URL-097: %s isn't in the set, so a URL holding it is unaffected",
-    (_label, ch) => {
-      const value = `https://x.com/a${ch}b`;
-      expect(checkUrl(value)).toStrictEqual(ok(new URL(value).href, "web"));
-    },
-  );
+  test("URL-099: the test's list is exactly Node's Default_Ignorable_Code_Point", () => {
+    const fromNode: number[] = [];
+    for (let code = 0; code <= 0x10ffff; code++) {
+      if (isDefaultIgnorable(code)) {
+        fromNode.push(code);
+      }
+    }
+    expect(fromNode).toEqual(DEFAULT_IGNORABLE);
+  });
+
+  test("URL-099: every default-ignorable code point, in a host and in a path, is unparseable", () => {
+    const wrong = DEFAULT_IGNORABLE.flatMap((code) => {
+      const ch = String.fromCodePoint(code);
+      return notUnparseable([`https://exa${ch}mple.com`, `https://x.com/a${ch}b`]).map(({ value }) => hex(code) + " in " + JSON.stringify(value));
+    });
+    expect(wrong.slice(0, 10)).toEqual([]);
+  });
+
+  // Visible neighbours of the ranges aren't in the set, so they're unaffected.
+  const neighbours = [0xac, 0xae, 0x61b, 0x115e, 0x17b3, 0x17b6, 0x1810, 0x2010, 0x2027, 0x2030, 0x2070, 0x3165, 0xfe10, 0xffa1, 0x1bc9f, 0x1d172];
+  test.each(neighbours.map((code) => [hex(code), code]))("URL-097: %s isn't default-ignorable, so a URL holding it is unaffected", (_label, code) => {
+    expect(isDefaultIgnorable(code)).toBe(false);
+    const value = `https://x.com/a${String.fromCodePoint(code)}b`;
+    expect(checkUrl(value)).toStrictEqual(ok(new URL(value).href, "web"));
+  });
+
+  test("URL-098: a BOM at the start or end is trimmed like whitespace (N-13)", () => {
+    const bom = String.fromCharCode(0xfeff);
+    expect(checkUrl(`${bom}https://example.com${bom}`)).toStrictEqual(ok("https://example.com/", "web"));
+    expect(checkUrl(`${bom} https://example.com/a ${bom}`)).toStrictEqual(ok("https://example.com/a", "web"));
+    expect(checkUrl(`https://example.com/a${bom}b`)).toStrictEqual(fail("unparseable"));
+  });
 });
 
 describe("checkUrl: empty and odd values", () => {
@@ -508,8 +538,8 @@ describe("checkEdit", () => {
     expect(checkEdit(input, null)).toStrictEqual({ ok: false, message: EDIT_MESSAGES.invalid });
   });
 
-  test.each([`https://exa${ZWSP}mple.com`, `https://x.com/${RLO}fdp.exe`, `tel:+61${String.fromCharCode(0xad)}3`])(
-    "EDIT-018: %j has an invisible formatting character, so shows the invalid message (N-4)",
+  test.each([`https://exa${ZWSP}mple.com`, `https://x.com/${RLO}fdp.exe`, `tel:+61${String.fromCharCode(0xad)}3`, `https://x.com/a${TAG_A}b`])(
+    "EDIT-018: %j has a default-ignorable character, so shows the invalid message (N-4, N-14)",
     (input) => {
       expect(checkEdit(input, null)).toStrictEqual({ ok: false, message: EDIT_MESSAGES.invalid });
     },
