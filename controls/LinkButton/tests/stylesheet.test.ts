@@ -12,15 +12,19 @@ const inner = (css: string): string => css.slice(OPEN.length, css.length - CLOSE
 /**
  * The lowest brace depth a browser reaches in `css`, scanning outside strings and
  * comments the way the CSS tokenizer does (N-1): a backslash escapes the next
- * character in a string, and an unescaped line break ends the string. Below 0
- * means a `}` could close `@scope` early.
+ * character, inside a string or outside one; in a string, a backslash before a line
+ * break continues the string, and an unescaped line break ends it. Below 0 means a
+ * `}` could close `@scope` early. (CR is treated as a line break on its own, so
+ * callers avoid a backslash before CRLF.)
  */
 function minDepth(css: string): number {
   let depth = 0;
   let min = 0;
   for (let i = 0; i < css.length; i++) {
     const ch = css[i];
-    if (ch === "/" && css[i + 1] === "*") {
+    if (ch === "\\") {
+      i++;
+    } else if (ch === "/" && css[i + 1] === "*") {
       const end = css.indexOf("*/", i + 2);
       i = end === -1 ? css.length : end + 1;
     } else if (ch === '"' || ch === "'") {
@@ -109,15 +113,25 @@ describe("prepareStylesheet: stray closing braces (G-24)", () => {
     expect(prepare(css)).toStrictEqual({ css: wrap(css), removedImports: 0 });
   });
 
-  describe("assumes N-1: strings follow the CSS tokenizer", () => {
+  describe("N-1 (decided 14 Dec 2026): strings follow the CSS tokenizer", () => {
     test("CSS-028: an escaped quote doesn't end the string", () => {
       expect(prepare('a{content:"\\"}"} }')).toStrictEqual({ css: wrap('a{content:"\\"}"} '), removedImports: 0 });
     });
 
-    test.each(['.a{content:"x\n} } .b{color:red}"}', ".a{content:'x\r\n} } .b{color:red}'}", '.a{content:"x\f}} .b{}"}'])(
-      "CSS-030: a line break ends a string, so the braces after it can't close @scope: %j",
+    test.each([
+      ['.a{content:"x\n} } .b{color:red}"}', '.a{content:"x\n}  .b{color:red}"}'],
+      [".a{content:'x\r\n} } .b{color:red}'}", ".a{content:'x\r\n}  .b{color:red}'}"],
+      ['.a{content:"x\f}} .b{}"}', '.a{content:"x\f} .b{}"}'],
+    ])("CSS-030: a line break ends a string, so the braces after it count: %j", (css, expected) => {
+      const result = prepare(css);
+      expect(result).toStrictEqual({ css: wrap(expected), removedImports: 0 });
+      expect(minDepth(inner(result.css))).toBeGreaterThanOrEqual(0);
+    });
+
+    test.each(['.a{content:"x\\\n} } .b{}"}', ".a{content:'x\\\f}'} .b{}"])(
+      "CSS-041: a backslash before a line break continues the string, so its braces are kept: %j",
       (css) => {
-        expect(minDepth(inner(prepare(css).css))).toBeGreaterThanOrEqual(0);
+        expect(prepare(css)).toStrictEqual({ css: wrap(css), removedImports: 0 });
       },
     );
   });
@@ -155,7 +169,7 @@ describe("prepareStylesheet: @import", () => {
     expect(prepare("@import 'a';\n.x{}\n@import 'b';\n.y{}\n@import 'c';")).toStrictEqual({ css: wrap("\n.x{}\n\n.y{}\n"), removedImports: 3 });
   });
 
-  describe("assumes N-8: no @import text is left after removal", () => {
+  describe("N-8 (decided 14 Dec 2026): no @import text is left after repeated removal", () => {
     test.each(["@imp@import 'x';ort url(evil.css);", "@@import 'a';import url(evil.css);", "@IMP@import 'x';ORT url(evil.css);"])(
       "CSS-012: %j",
       (css) => {
@@ -190,29 +204,59 @@ describe("prepareStylesheet: @import", () => {
     expect(prepare(".a{@import x} .b{}").css).toBe(wrap(".a{} .b{}"));
   });
 
-  describe("assumes N-6: an @import inside a block is counted", () => {
-    test("CSS-027", () => {
-      expect(prepare(".a{@import x} .b{}").removedImports).toBe(1);
-    });
+  test("CSS-027: an @import inside a block is counted (N-6, decided 14 Dec 2026)", () => {
+    expect(prepare(".a{@import x} .b{}").removedImports).toBe(1);
+  });
+
+  test.each([
+    ["@import url(x) { a", ""],
+    [".c{} @import url(x) { .a{} ", ".c{} "],
+    ["@import url(x) { .a{content:'}'} ", ""],
+  ])("CSS-038: an @import whose block never closes runs to the end (N-5, decided 14 Dec 2026): %j", (css, expected) => {
+    expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: 1 });
+  });
+
+  test.each([
+    ["@import url(x) } .b{}", " .b{}"],
+    [".a{} @import x } .b{}", ".a{}  .b{}"],
+  ])("CSS-039: a stray } ends an @import and is dropped (N-7, decided 14 Dec 2026): %j", (css, expected) => {
+    expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: 1 });
   });
 
   test.each([".import{}", "a{content:'import'}"])("CSS-015: the word import alone is kept: %j", (css) => {
     expect(prepare(css)).toStrictEqual({ css: wrap(css), removedImports: 0 });
   });
 
-  describe("assumes G-23(d): other at-rules that start with 'import' are kept", () => {
+  describe("assumes G-23(d) and N-12: other at-rules that start with 'import' are kept as written", () => {
     test.each(["@imports x;", "@import-foo x;"])("CSS-015: %j", (css) => {
       expect(prepare(css)).toStrictEqual({ css: wrap(css), removedImports: 0 });
     });
   });
 
-  test.each([
-    ["/* @import 'x'; */ a{}", "a{}"],
-    ["a::after{content:'@import x;'}", "a::after{"],
-  ])("CSS-016: @import in a comment or string doesn't throw, and the rule survives: %j", (css, kept) => {
-    let result: PreparedStylesheet | undefined;
-    expect(thrownBy(() => (result = prepare(css)))).toBeUndefined();
-    expect(result?.css).toContain(kept);
+  describe("N-2 (decided 14 Dec 2026): the text @import in comments and strings is removed and counted", () => {
+    test.each([
+      ["/* @import 'x'; */ a{}", "/*  'x'; */ a{}", 1],
+      ["a::after{content:'@import x;'}", "a::after{content:' x;'}", 1],
+    ])("CSS-016: %j", (css, expected, count) => {
+      expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: count });
+    });
+
+    test.each([
+      ['/* @import x; */ .a{content:"@IMPORT y"}', '/*  x; */ .a{content:" y"}', 2],
+      ['.a{content:"@ImPoRt"}', '.a{content:""}', 1],
+      [".a{content:'@import @import'}", ".a{content:' '}", 2],
+      ['.a{content:"@import\n}', '.a{content:"\n}', 1],
+      ["/* @imp@importort */ .a{}", "/*  */ .a{}", 2],
+    ])("CSS-040: %j", (css, expected, count) => {
+      expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: count });
+    });
+
+    test.each(["/* @\\69mport x */ .a{}", '.a{content:"@\\69mport"}', "/* @\\IMPORT */ .a{}"])(
+      "CSS-040: escapes in comments and strings aren't decoded, so %j is kept",
+      (css) => {
+        expect(prepare(css)).toStrictEqual({ css: wrap(css), removedImports: 0 });
+      },
+    );
   });
 
   test("CSS-017: 5,000 imports, quickly", () => {
@@ -330,14 +374,15 @@ describe("prepareStylesheet: escaped at-keywords (§7.2: encoded forms)", () => 
 
   const lineBreaks = ["@imp\\\nort url(x.css); .c{}", "@\\\nimport url(x.css); .c{}", "@import\\\n url(x.css); .c{}", "@IMP\\\r\nORT url(x.css); .c{}"];
 
-  // A backslash before a line break isn't an escape, so a browser ends the at-keyword there.
-  // Whether these are kept or removed isn't settled (N-9); either is safe.
-  test.each(lineBreaks)("CSS-032: a backslash and a line break in the at-keyword: %j", (css) => {
-    let result: PreparedStylesheet | undefined;
-    expect(thrownBy(() => (result = prepare(css)))).toBeUndefined();
-    expect(result?.css).toContain(".c{}");
-    expect([0, 1]).toContain(result?.removedImports);
-    expect(importsABrowserReads(inner(result?.css ?? ""))).toBe(0);
+  // N-1 and N-9 (decided 14 Dec 2026): a backslash before a line break isn't an escape, so
+  // the at-keyword ends there. @imp and a lone @ are kept as written; @import\ is an @import.
+  test.each([
+    [lineBreaks[0], lineBreaks[0], 0],
+    [lineBreaks[1], lineBreaks[1], 0],
+    [lineBreaks[2], " .c{}", 1],
+    [lineBreaks[3], lineBreaks[3], 0],
+  ])("CSS-032: a backslash and a line break in the at-keyword: %j", (css, expected, count) => {
+    expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: count });
   });
 
   test("CSS-033: no output above holds an @import a browser would read, in any spelling", () => {
@@ -355,7 +400,7 @@ describe("prepareStylesheet: escapes and comments inside an @import rule", () =>
     expect(prepare("@import url(a\\;b.css); .c{}")).toStrictEqual({ css: wrap(" .c{}"), removedImports: 1 });
   });
 
-  describe("assumes N-1: escapes follow the CSS tokenizer", () => {
+  describe("N-1 (decided 14 Dec 2026): escapes follow the CSS tokenizer, inside and outside strings", () => {
     test.each([
       ['@import "x\\";y"; .c{}', "an escaped quote in a string"],
       ['@import "a\\\\"; .c{}', "an escaped backslash before the closing quote"],
@@ -385,15 +430,14 @@ describe("prepareStylesheet: escapes and comments inside an @import rule", () =>
     expect(prepare(css)).toStrictEqual({ css: wrap(" .c{}"), removedImports: 1 });
   });
 
-  // The rule runs to the end of the text (CSS-014), but G-24 keeps an unterminated comment
-  // as written. Which wins isn't settled (N-10).
-  test.each(["@import url(x) /* ; .c{}", "@import url(x) { /* } .c{}"])("CSS-037: an unterminated comment inside an @import: %j", (css) => {
-    let result: PreparedStylesheet | undefined;
-    expect(thrownBy(() => (result = prepare(css)))).toBeUndefined();
-    expect(result?.removedImports).toBe(1);
-    expect(result?.css.startsWith("@scope (.linkbutton) {\n")).toBe(true);
-    expect(importsABrowserReads(inner(result?.css ?? ""))).toBe(0);
-  });
+  // N-10 (decided 14 Dec 2026): the comment is part of the @import, which runs to the end of the text.
+  test.each(["@import url(x) /* ; .c{}", "@import url(x) { /* } .c{}", ".a{} @import url(x) /* } */ /* .c{}"])(
+    "CSS-037: an unterminated comment inside an @import: %j",
+    (css) => {
+      const expected = css.startsWith(".a{} ") ? ".a{} " : "";
+      expect(prepare(css)).toStrictEqual({ css: wrap(expected), removedImports: 1 });
+    },
+  );
 });
 
 describe("prepareStylesheet: contract guarantees", () => {
@@ -405,10 +449,30 @@ describe("prepareStylesheet: contract guarantees", () => {
     });
   });
 
-  // N-1: newline and backslash are left out, so the scanner in minDepth() can't disagree with a valid reading.
   const tokens = ["@import", "@IMPORT", " ", ";", "{", "}", "}", '"', "'", "/*", "*/", "url(", ")", "a", ".b", ":c", "x"];
   const rng = mulberry32(20);
   const fuzz = Array.from({ length: 2000 }, () => randomString(rng, tokens, 12));
+
+  // N-1: escapes and line breaks, without @import, so removals can't join pieces into new
+  // comment delimiters. CR is left out: minDepth() reads a lone CR as a line break.
+  const escapeTokens = [" ", ";", "{", "}", "}", '"', "'", "/*", "*/", "\\", "\\", "\n", "a", "url(", ")"];
+  const escapeRng = mulberry32(42);
+  const escapeFuzz = Array.from({ length: 2000 }, () => randomString(escapeRng, escapeTokens, 12));
+
+  test("CSS-042: 2,000 seeded inputs with escapes and line breaks never throw, and nothing can close @scope early", () => {
+    const wrong: string[] = [];
+    for (const css of escapeFuzz) {
+      try {
+        const result = prepare(css);
+        if (!result.css.startsWith(OPEN) || !result.css.endsWith(CLOSE) || result.removedImports !== 0 || minDepth(inner(result.css)) < 0) {
+          wrong.push(`${JSON.stringify(css)} → ${JSON.stringify(result)}`);
+        }
+      } catch (error) {
+        wrong.push(`${JSON.stringify(css)} threw ${String(error)}`);
+      }
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+  });
 
   test("CSS-020 and CSS-018: 2,000 seeded inputs never throw, and the output is always wrapped", () => {
     const wrong: string[] = [];
@@ -429,7 +493,7 @@ describe("prepareStylesheet: contract guarantees", () => {
   test("CSS-029: no } in the inner text can close @scope early (G-24)", () => {
     prepareStylesheet("} .a{}");
     const escapes = results
-      .filter(({ input }) => !/[\n\\]/.test(input))
+      .filter(({ input }) => !input.includes("\\\r"))
       .filter(({ result }) => minDepth(inner(result.css)) < 0)
       .map(({ input, result }) => `${JSON.stringify(input)} → ${JSON.stringify(result.css)}`);
     expect(results.length).toBeGreaterThan(2000);

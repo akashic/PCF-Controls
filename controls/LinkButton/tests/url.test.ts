@@ -1,7 +1,7 @@
 import { checkEdit, checkUrl, EDIT_MESSAGES } from "../LinkButton/logic/url";
 import type { UrlCheck } from "../LinkButton/logic/url";
 import { expectFast, mulberry32, randomString, thrownBy } from "./helpers/fixtures";
-import { prefixed, safeHrefProblems, URL_CORPUS, URL_FUZZ_TOKENS } from "./helpers/urls";
+import { INVISIBLE_FORMATTING, prefixed, RLO, safeHrefProblems, URL_CORPUS, URL_FUZZ_TOKENS, ZWSP } from "./helpers/urls";
 
 // docs/test-plan.md §2.1 and §2.2. IDs match the plan.
 
@@ -328,6 +328,44 @@ describe("checkUrl: spaces and normalising (G-01, G-05)", () => {
   });
 });
 
+describe("checkUrl: invisible formatting characters (N-4, decided 14 Dec 2026)", () => {
+  const hex = (code: number): string => "U+" + code.toString(16).toUpperCase().padStart(4, "0");
+
+  test.each([
+    ["the zero-width space example", `https://exa${ZWSP}mple.com`],
+    ["the right-to-left override example", `https://x.com/${RLO}fdp.exe`],
+  ])("URL-096: %s is unparseable", (_label, value) => {
+    expect(checkUrl(value)).toStrictEqual(fail("unparseable"));
+  });
+
+  test.each(INVISIBLE_FORMATTING.map((code) => [hex(code), String.fromCharCode(code)]))(
+    "URL-096: %s anywhere inside an otherwise allowed URL is unparseable",
+    (_label, ch) => {
+      const values = [
+        `https://exa${ch}mple.com`,
+        `https://x.com/a${ch}b`,
+        `https://x.com/?q=a${ch}b`,
+        `www.exa${ch}mple.com`,
+        `tel:+61${ch}3`,
+        `mailto:a@b.c?subject=a${ch}b`,
+        `ms-word:ofe|u|https://sp/a${ch}.docx`,
+        `msteams:/l/chat/0/0?users=a${ch}@example.com`,
+      ];
+      const wrong = values.map((value) => ({ value, result: checkUrl(value) })).filter(({ result }) => result.ok || result.problem !== "unparseable");
+      expect(wrong).toEqual([]);
+    },
+  );
+
+  // Visible neighbours of the listed characters aren't in the set, so they're unaffected.
+  test.each([0xac, 0xae, 0x61b, 0x1810, 0x2010, 0x2027, 0x2030, 0x2070].map((code) => [hex(code), String.fromCharCode(code)]))(
+    "URL-097: %s isn't in the set, so a URL holding it is unaffected",
+    (_label, ch) => {
+      const value = `https://x.com/a${ch}b`;
+      expect(checkUrl(value)).toStrictEqual(ok(new URL(value).href, "web"));
+    },
+  );
+});
+
 describe("checkUrl: empty and odd values", () => {
   test.each([null, undefined, "", " ", "\t\n\r"])("URL-080: %j is empty", (value) => {
     expect(checkUrl(value)).toStrictEqual(fail("empty"));
@@ -469,6 +507,13 @@ describe("checkEdit", () => {
   ])("EDIT-005: %j shows the invalid message", (input) => {
     expect(checkEdit(input, null)).toStrictEqual({ ok: false, message: EDIT_MESSAGES.invalid });
   });
+
+  test.each([`https://exa${ZWSP}mple.com`, `https://x.com/${RLO}fdp.exe`, `tel:+61${String.fromCharCode(0xad)}3`])(
+    "EDIT-018: %j has an invisible formatting character, so shows the invalid message (N-4)",
+    (input) => {
+      expect(checkEdit(input, null)).toStrictEqual({ ok: false, message: EDIT_MESSAGES.invalid });
+    },
+  );
 
   test("EDIT-006: the messages", () => {
     expect(EDIT_MESSAGES.invalid).toBe("Enter a web address, or a mailto, tel, Office or Teams link");

@@ -329,15 +329,12 @@ describe("readWebResource: the SVG sniff", () => {
 });
 
 describe("readWebResource: malformed rows and DOCTYPEs", () => {
-  // One row, so not notFound by count; but there's no webresourcetype or content to read.
-  // notFound or wrongType are both defensible (N-11).
+  // N-11 (decided 14 Dec 2026): a single row that isn't an object is notFound.
   test.each([[null], [undefined], [42], ["x"], [true]])("WR-044: a single row that isn't an object: %p", (theRow) => {
     for (const kind of ["css", "svg"] as const) {
       let result: WebResourceResult | undefined;
       expect(thrownBy(() => (result = read(res(theRow), kind)))).toBeUndefined();
-      expect(result?.ok).toBe(false);
-      expect(result).toMatchObject({ name: N });
-      expect(["notFound", "wrongType"]).toContain(result?.ok === false ? result.problem : "ok");
+      expect(result).toMatchObject(failure("notFound"));
       expect(result?.ok === false ? result.message : "").toContain(N);
     }
   });

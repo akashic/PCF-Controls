@@ -3,7 +3,7 @@ import type { DisplayInput, DisplayState } from "../LinkButton/logic/display";
 import { checkUrl } from "../LinkButton/logic/url";
 import type { DisplayAs, OpenIn } from "../LinkButton/logic/types";
 import { deepFreeze, thrownBy } from "./helpers/fixtures";
-import { URL_CORPUS } from "./helpers/urls";
+import { RLO, URL_CORPUS, ZWSP } from "./helpers/urls";
 
 // docs/test-plan.md §2.3. IDs match the plan.
 
@@ -227,6 +227,13 @@ describe("resolveDisplay: empty, unreadable, editing and unsafe", () => {
     "DISP-021: %j is unsafe, shown as its trimmed stored text",
     (url) => {
       expect(resolveDisplay(input({ url: ` ${url} ` }))).toStrictEqual({ kind: "unsafe", text: url, showEdit: true });
+    },
+  );
+
+  test.each([`https://exa${ZWSP}mple.com`, `https://x.com/${RLO}fdp.exe`])(
+    "DISP-032: %j has an invisible formatting character, so is unsafe (N-4)",
+    (url) => {
+      expect(resolveDisplay(input({ url }))).toStrictEqual({ kind: "unsafe", text: url, showEdit: true });
     },
   );
 

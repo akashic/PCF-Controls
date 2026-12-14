@@ -16,6 +16,28 @@ const app = (value: string): CorpusEntry => ({ value, cls: "app" });
 const unsafe = (value: string): CorpusEntry => ({ value, cls: "unsafe" });
 
 /** Every URL from the plan's §2.1, labelled by what the control must do with it. */
+const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+/** N-4 (decided 14 Dec 2026): invisible formatting characters that make a URL unparseable. */
+export const INVISIBLE_FORMATTING: readonly number[] = [
+  0xad,
+  0x61c,
+  0x180e,
+  ...range(0x200b, 0x200f),
+  ...range(0x202a, 0x202e),
+  ...range(0x2060, 0x2064),
+  ...range(0x2066, 0x2069),
+  0xfeff,
+];
+const INVISIBLE_SET: ReadonlySet<number> = new Set(INVISIBLE_FORMATTING);
+
+/** True if `value` holds any N-4 invisible formatting character. */
+export const hasInvisibleFormatting = (value: string): boolean => [...value].some((ch) => INVISIBLE_SET.has(ch.codePointAt(0) ?? -1));
+
+/** Zero-width space and right-to-left override, for the N-4 examples. */
+export const ZWSP = String.fromCharCode(0x200b);
+export const RLO = String.fromCharCode(0x202e);
+
 export const URL_CORPUS: readonly CorpusEntry[] = [
   web("https://example.com/path?q=1#f"),
   web("http://example.com"),
@@ -87,6 +109,9 @@ export const URL_CORPUS: readonly CorpusEntry[] = [
   unsafe("ms-word:ofe|u|file:///C:/x.docx"),
   unsafe("ms-excel:file://attacker/share/x.xlsx"),
   unsafe("ms-word:"),
+  unsafe(`https://exa${ZWSP}mple.com`),
+  unsafe(`https://x.com/${RLO}fdp.exe`),
+  unsafe(`tel:+61${String.fromCharCode(0xad)}3`),
 ];
 
 export const ALLOWED_PROTOCOLS: ReadonlySet<string> = new Set([
@@ -156,6 +181,9 @@ export function safeHrefProblems(value: unknown, result: UrlCheck): string[] {
     if (/[^\S ]|[\u0000-\u001F\u007F]/.test(value.trim())) {
       problems.push(`(g) accepted ${JSON.stringify(value)}, which has whitespace other than U+0020, or a control character (G-05)`);
     }
+    if (hasInvisibleFormatting(value.trim())) {
+      problems.push(`(h) accepted ${JSON.stringify(value)}, which has an invisible formatting character (N-4)`);
+    }
     let expected: string | undefined;
     try {
       expected = new URL(prefixed(value)).href;
@@ -203,6 +231,10 @@ export const URL_FUZZ_TOKENS: readonly string[] = [
   "\u00A0",
   "\u2028",
   "\uFEFF",
+  ZWSP,
+  RLO,
+  String.fromCharCode(0xad),
+  String.fromCharCode(0x2066),
   "@",
   "#",
   "?",
