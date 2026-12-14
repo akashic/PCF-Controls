@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <manifest>
-  <control namespace="Controls" constructor="LinkButton" version="0.1.0"
+  <control namespace="Controls" constructor="LinkButton" version="0.1.1"
            display-name-key="Link button" description-key="Shows a URL column as a styled link or button, with text from a column or a static value and an optional icon"
            control-type="virtual">
     <!-- No external services: declaring one would make the control premium-licensed. -->

@@ -6,7 +6,7 @@ Everything the LinkButton control can do: its two display modes, where its text 
 
 Deployment and setup steps are in the [runbook](runbook.md). The precise behaviour is in [requirements.md](requirements.md).
 
-> **Status:** describes version 0.1.0 as built and tested. Items marked **(VERIFY L-n)** depend on platform checks still to be done in dev. Screenshots in light and dark mode are added after those checks.
+> **Status:** describes version 0.1.1 as built and tested. Items marked **(VERIFY L-n)** depend on platform checks still to be done in dev. Screenshots in light and dark mode are added after those checks.
 
 ## Contents
 

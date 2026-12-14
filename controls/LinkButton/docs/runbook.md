@@ -8,7 +8,7 @@ How to deploy the LinkButton control to William Buck's dev, UAT and prod environ
 
 What each option does, and every way the control can be used, is in the [user guide](user-guide.md). The behaviour is specified in [requirements.md](requirements.md).
 
-> **Status:** describes version 0.1.0 as built and tested. Steps that depend on a platform check still to be done in dev are marked **(VERIFY L-n)**. After the dev checks, update those steps with what was found ([decisions.md](decisions.md)) and add screenshots.
+> **Status:** describes version 0.1.1 as built and tested. Steps that depend on a platform check still to be done in dev are marked **(VERIFY L-n)**. After the dev checks, update those steps with what was found ([decisions.md](decisions.md)) and add screenshots.
 
 Do each environment in order: dev, then UAT, then prod. Finish the checks in §6 before moving on.
 

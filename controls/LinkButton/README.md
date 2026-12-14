@@ -11,7 +11,7 @@ A virtual (React, Fluent 9) **field control for URL columns** in model-driven ap
 | Logical name | `wb_Controls.LinkButton` |
 | Solution | `WBLinkButton` (the control only: no environment variables, no web resources) |
 | npm workspace | `@wb-pcf/link-button` |
-| Version | 0.1.0 (unreleased) |
+| Version | 0.1.1 (unreleased) |
 
 ## Documentation
 
@@ -57,6 +57,12 @@ The tests for `LinkButton/logic/` and `LinkButton/data.ts` are written by a sepa
 - Platform behaviour still to be proved in dev (VERIFY L-1 to L-7 in the requirements). Outcomes go in `docs/decisions.md`.
 
 ## Changelog
+
+### 0.1.1 (unreleased)
+
+- Project CSS: an unquoted `url(…)` is read as one token, as browsers read it, so braces inside it can't close the control's scope.
+- URLs containing a C1 control character (U+0080 to U+009F) show as plain text.
+- Escape in the empty edit box for a blank URL clears what was typed.
 
 ### 0.1.0 (unreleased)
 
