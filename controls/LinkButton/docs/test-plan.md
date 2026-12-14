@@ -1,7 +1,7 @@
 # Test plan: `LinkButton` (independent tests)
 
 > **Author:** the independent test agent (requirements §7.5). Written on 14 December 2026 from `docs/requirements.md` and the code contract only (commit `5f85c7c`, "LinkButton: code contract for independently written tests"). No implementation existed: every contract function was a stub that throws.
-> **Status:** approved by the product owner on 14 December 2026, with decisions on G-01, G-05, G-17, G-19, G-23 and G-24 (§4), and later the same day on N-1 to N-15 (§4.1). Those decisions amend the requirements and the contract TSDoc, and this plan has been updated for them. The tests are in `controls/LinkButton/tests/`. Where the requirements still don't fix an expected result, §4 lists the gap and the assumption the tests make, and each affected test names the gap in its **Assumes** column.
+> **Status:** approved by the product owner on 14 December 2026, with decisions on G-01, G-05, G-17, G-19, G-23 and G-24 (§4), and later the same day on N-1 to N-15 (§4.1) and on Office links (O-1 to O-5, prompted by fault seeding). Those decisions amend the requirements and the contract TSDoc, and this plan has been updated for them. The tests are in `controls/LinkButton/tests/`. Where the requirements still don't fix an expected result, §4 lists the gap and the assumption the tests make, and each affected test names the gap in its **Assumes** column.
 > **Notation:** inputs are written as JavaScript string literals, so `"\t"` is a tab and `"\\"` is one backslash. `\|` in a table is a literal `|`. Since G-01 was decided, "href ≡ X" means `href === new URL(X).href` exactly, and literal hrefs are given where they help.
 
 ### Product owner decisions (14 December 2026)
@@ -36,6 +36,20 @@ The other assumptions in §4 stand.
 | N-13 | A BOM (U+FEFF) at the start or end of the stored value is trimmed off like whitespace (URL-012 stands). A BOM inside the value is `unparseable` (N-4). |
 | N-14 | **Changed.** The refused set is Unicode's whole Default_Ignorable_Code_Point property (Unicode 18, as Node 26 reports it): U+00AD, U+034F, U+061C, U+115F–1160, U+17B4–17B5, U+180B–180F, U+200B–200F, U+202A–202E, U+2060–206F, U+3164, U+FE00–FE0F, U+FEFF, U+FFA0, U+FFF0–FFF8, U+1BCA0–1BCA3, U+1D173–1D17A, U+E0000–E0FFF. Any of these inside the value makes it `unparseable`. This replaces the N-4 list. |
 | N-15 | `@import` text inside a removed `@import` rule goes with the rule and isn't counted again: `@import "@import";` and `@import url("/*@import*/x.css");` each give `removedImports` 1. |
+
+### Product owner decisions on Office links (14 December 2026, prompted by fault seeding)
+
+Fault seeding (another agent mutating the implementation) showed the tests missed some Office-link behaviour and one warning-key rule. The product owner amended §5.1 of the requirements:
+
+| # | Decision |
+|---|---|
+| O-1 | Accepted forms: `ms-word:ofe\|u\|<address>` (open for editing), `ms-word:ofv\|u\|<address>` (open read-only) and the short form `ms-word:<address>`; the same for `ms-excel` and `ms-powerpoint`. Nothing else. |
+| O-2 | The command and its `\|u\|` are accepted in any case (`OFE\|u\|`, `OfV\|U\|`). |
+| O-3 | The `nft` command (new from a template) is refused in any case, whatever its addresses: `officeTargetNotAllowed`. |
+| O-4 | The carried address must not contain a literal `\|` (Office reads it as a parameter separator, so a `\|s\|` part could smuggle in an unchecked second address): `officeTargetNotAllowed`, in the long and short forms. An encoded pipe (`%7C`) is accepted. |
+| O-5 | Unchanged: the carried address must be http or https; scheme names are case-insensitive; `href` is `new URL(value).href`. |
+
+Warning keys needed no decision, being already in the contract, §4 and §5.7: each invalid `styleClass` token has its own warning key, distinct from the key for a `styleClass` value that isn't text (CFG-045, CFG-046).
 
 ---
 
@@ -88,7 +102,7 @@ Tests that depend on an assumption from §4 sit in a `describe("assumes G-nn: �
   - (b) its `protocol`, lower-cased, is one of `http: https: mailto: tel: msteams: ms-word: ms-excel: ms-powerpoint:`;
   - (c) `kind === "web"` exactly when the protocol is `http:` or `https:`;
   - (d) `href` has no whitespace other than U+0020, and no C0 control or DEL (G-05);
-  - (e) for an Office protocol, the carried address (what follows the scheme, after a leading `<command>|u|` if present) matches `/^https?:\/\//i`;
+  - (e) for an Office protocol, the carried address (what follows the scheme, after a leading `ofe|u|` or `ofv|u|` in any case, if present) matches `/^https?:\/\//i` and contains no literal `|` (O-1 to O-4);
   - (f) `href === new URL(prefixed(value)).href`, where `prefixed` is the G-01 rule written in the test;
   - (g) the trimmed value has no whitespace other than U+0020, and no C0 control or DEL (G-05). The parser would percent-encode or strip them, so (d) alone can't see them.
 - **Deep freezing.** `deepFreeze(obj)` is used on inputs, so a function that mutates its input throws in the test.
@@ -145,15 +159,15 @@ Categories: **spec** (documented behaviour), **boundary**, **adversarial** (mali
 | URL-031 | §5.1.3 short form, §7.2 | `"ms-excel:https://contoso.sharepoint.com/b.xlsx"` | ok, `app` | spec | — |
 | URL-032 | §5.1.3 (`http` carried) | `"ms-powerpoint:ofe\|u\|http://intranet.example/c.pptx"` | ok, `app` | spec | — |
 | URL-033 | §5.1.3 case, §7.2 `MS-WORD:`, G-01 | `"MS-WORD:ofe\|u\|https://x.example/a.docx"`, `"Ms-Excel:https://x.example/b.xlsx"` | ok, `app`; href `"ms-word:ofe\|u\|https://x.example/a.docx"`, `"ms-excel:https://x.example/b.xlsx"` | spec | — |
-| URL-034 | §5.1.3 | carried scheme upper case: `"ms-word:ofe\|u\|HTTPS://x.example/a.docx"` | ok, `app` | boundary | G-03 |
-| URL-035 | §5.1.3 | open-for-view: `"ms-word:ofv\|u\|https://x.example/a.docx"` | ok, `app` | boundary | G-03 |
+| URL-034 | §5.1.3 | carried scheme upper case: `"ms-word:ofe\|u\|HTTPS://x.example/a.docx"` | ok, `app` | boundary | — |
+| URL-035 | §5.1.3 | open-for-view: `"ms-word:ofv\|u\|https://x.example/a.docx"` | ok, `app` | boundary | — |
 | URL-036 | §5.1.3, §7.2 | `"ms-word:ofe\|u\|javascript:alert(1)"` | `{ ok: false, problem: "officeTargetNotAllowed" }` | adversarial | — |
 | URL-037 | §5.1.3 short form | `"ms-word:javascript:alert(1)"` | `officeTargetNotAllowed` | adversarial | — |
 | URL-038 | §5.1.3 (file and UNC targets leak NTLM) | `"ms-word:ofe\|u\|file:///C:/x.docx"`, `"ms-excel:file://attacker/share/x.xlsx"`, `"ms-word:ofe\|u\|\\\\attacker\\share\\x.docx"`, `"ms-word:ofe\|u\|//attacker/share/x.docx"` | `officeTargetNotAllowed` | adversarial | — |
 | URL-039 | §5.1.3 | carried `data:`, `vbscript:`, or another Office link: `"ms-word:ofe\|u\|data:text/html,x"`, `"ms-excel:vbscript:x"`, `"ms-word:ofe\|u\|ms-word:ofe\|u\|https://x.example/a.docx"` | `officeTargetNotAllowed` | adversarial | — |
 | URL-040 | §5.1.3 (prefix-match bugs) | `"ms-word:ofe\|u\|httpsx://x"`, `"ms-word:ofe\|u\|https-evil://x"`, `"ms-word:httpx://x"`, `"ms-word:ofe\|u\|https"`, `"ms-word:ofe\|u\|https:"` | `ok: false`. The first four are `officeTargetNotAllowed`. The last is either `officeTargetNotAllowed` or `unparseable` | adversarial | G-09 (last only) |
-| URL-041 | §5.1.3 | no document: `"ms-word:"`, `"ms-excel:ofe\|u\|"` | `officeTargetNotAllowed` | boundary | G-03 |
-| URL-042 | §5.1.3 (the `https://` prefix applies to the whole value only) | `"ms-word:ofe\|u\|contoso.sharepoint.com/a.docx"`, `"ms-word:www.example.com/a.docx"` | `officeTargetNotAllowed` | boundary | G-03 |
+| URL-041 | §5.1.3 | no document: `"ms-word:"`, `"ms-excel:ofe\|u\|"` | `officeTargetNotAllowed` | boundary | — |
+| URL-042 | §5.1.3 (the `https://` prefix applies to the whole value only) | `"ms-word:ofe\|u\|contoso.sharepoint.com/a.docx"`, `"ms-word:www.example.com/a.docx"` | `officeTargetNotAllowed` | boundary | — |
 | URL-043 | G-05 (a plain space is allowed) | `"ms-word:ofe\|u\|https://x.example/My Doc.docx"` | ok, `app`, href unchanged (the space is kept in an opaque path) | spec | — |
 | URL-044 | §5.1.3 (all three schemes are checked) | URL-036 to URL-039 repeated with `ms-excel` and `ms-powerpoint` | the same results | adversarial | — |
 
@@ -216,6 +230,11 @@ Categories: **spec** (documented behaviour), **boundary**, **adversarial** (mali
 | URL-097 | N-4, N-14: "a URL with none of these is unaffected" | visible neighbours of the ranges, each first checked not to match `\p{Default_Ignorable_Code_Point}`, in an https path: U+00AC, U+00AE, U+061B, U+115E, U+17B3, U+17B6, U+1810, U+2010, U+2027, U+2030, U+2070, U+3165, U+FE10, U+FFA1, U+1BC9F, U+1D172 | ok, `href === new URL(value).href` | boundary | — |
 | URL-098 | N-13: a BOM at the ends is trimmed | `"\uFEFFhttps://example.com\uFEFF"`; `"\uFEFF https://example.com/a \uFEFF"`; `"https://example.com/a\uFEFFb"` | ok `https://example.com/`; ok `https://example.com/a`; `unparseable` | spec | — |
 | URL-099 | N-14: the whole set | (a) the test's range list against `/\p{Default_Ignorable_Code_Point}/u` over every code point U+0000–U+10FFFF; (b) each of the 4,174 code points inside a host and inside a path | (a) identical; (b) `unparseable` every time | contract | — |
+| URL-100 | O-2: command case | `ofe\|u\|` and `ofv\|u\|` written `OFE\|u\|`, `OfV\|U\|`, `ofe\|U\|`, `OFV\|u\|`, `oFe\|u\|`, before `https://a.com/d.docx`, in all three schemes | ok, `app`, `href === new URL(value).href` | spec | — |
+| URL-101 | O-3: `nft` refused | `nft\|u\|https://a.com/t.dotx\|s\|https://a.com/f`, `NFT\|u\|https://a.com/t.dotx`, `Nft\|U\|…\|s\|…`, `nft\|u\|https://a.com/t.dotx`, in all three schemes | `officeTargetNotAllowed` | adversarial | — |
+| URL-102 | O-4: a literal `\|` in the carried address | the three decision examples (`ofe\|u\|https://a.com/d\|s\|javascript:alert(1)`, the short form of it, `ofe\|u\|https://a.com/d\|s\|https://b.com`), the short form with `\|s\|https://b.com`, `OFV\|U\|https://a.com/a\|b.docx`, `ofe\|u\|https://a.com/d?x=1\|2`, `https://a.com/d\|`, in all three schemes | `officeTargetNotAllowed` | adversarial | — |
+| URL-103 | O-4: an encoded pipe | `"ms-word:ofe\|u\|https://a.com/d%7Cx.docx"`, `ofv` with `%7c`, the short form `"ms-excel:https://a.com/d%7Cx.xlsx"`, `"ms-powerpoint:OFE\|U\|https://a.com/d?x=1%7C2"` | ok, `app`, `href === new URL(value).href` | boundary | — |
+| URL-104 | O-1: no other command or shape | `abc\|u\|`, `ofx\|u\|`, `ofe\|` (no `u`), `ofe\|x\|`, `ofe\|\|`, `ofe\|u\|ofe\|u\|`, `\|u\|`, each before `https://a.com/d.docx`, in all three schemes | `officeTargetNotAllowed` | adversarial | — |
 
 ### 2.2 `checkEdit` and `EDIT_MESSAGES` (`logic/url.ts`)
 
@@ -346,6 +365,8 @@ Base raw `R`: `{ displayText: "Open", fallbackText: null, displayAs: "0", openIn
 | CFG-042 | pure | deep-frozen `R`, called twice | the input is unchanged; the results are deep-equal | contract | — |
 | CFG-043 | odd shapes | `{}` (cast); every property `undefined` | doesn't throw; defaults | robustness | — |
 | CFG-044 | fuzz | 2,000 seeded raw objects mixing strings, numbers, `null`, objects and booleans | never throws; enums always within their unions; every `styleClasses` entry matches the token regex, with no duplicates; names are `null` or match the name regex | contract | — |
+| CFG-045 | contract, §4, §5.7: one key per invalid token | `styleClass: "1bad 2bad"`; and `styleClass: 42` | two warnings naming `1bad` and `2bad`, with distinct keys; the non-text value gives at least one warning, and none of its keys is either token key | contract | — |
+| CFG-046 | the token warnings through the warner | the CFG-045 warnings passed to one `createWarner(log)` | `log` called twice, with the two messages in order | contract | — |
 
 ### 2.6 `webResourceQuery` (`logic/webResource.ts`)
 
@@ -630,7 +651,7 @@ The product owner decides each of these. Tests that depend on one name it in the
 |---|---|---|---|
 | G-01 | `UrlCheck.href`, §5.1.3 | **Decided 14 Dec 2026.** `href` is `new URL(prefixed).href` (see the decisions at the top). | Tests assert `href` exactly (URL-001 to URL-079, URL-095). |
 | G-02 | §5.1.2 trimming | "Trim" isn't defined. JS `trim` removes NBSP, U+2028, U+3000 and the BOM; the URL parser instead strips C0 controls. G-05 now settles what may appear *inside* a URL, but not what trimming removes. | JS `String.prototype.trim` (URL-012, URL-062, URL-080, DISP-030). |
-| G-03 | §5.1.3 Office schemes | Only `ofe\|u\|` and the short form are described. Not covered: `ofv\|u\|` (open for view), `nft\|u\|…\|s\|…` (new from template, two addresses), upper-case command names, an upper-case carried scheme, an empty or missing address, a bare host (`ms-word:contoso.com/a.docx`). | `ofv` is accepted (same shape as `ofe`). The carried scheme is case-insensitive like the allow-list. Empty → `officeTargetNotAllowed`. The carried address is not given `https://` (the prefix applies to the whole value only). `nft` isn't tested. |
+| G-03 | §5.1.3 Office schemes | Only `ofe\|u\|` and the short form are described. Not covered: `ofv\|u\|` (open for view), `nft\|u\|…\|s\|…` (new from template, two addresses), upper-case command names, an upper-case carried scheme, an empty or missing address, a bare host (`ms-word:contoso.com/a.docx`). | **Decided 14 Dec 2026** (O-1 to O-5, prompted by fault seeding): `ofe` and `ofv` in any case and the short form only; `nft` refused; no literal `\|` in the carried address; the carried address must be http(s), scheme case-insensitive, never given `https://`. URL-030 to URL-044, URL-100 to URL-104. |
 | G-04 | §2 "a value without a scheme", §5.1.3 regex | Surprising but follows from the regex: `localhost:3000` and `intranet:8080/x` are "schemes" → `schemeNotAllowed`. `main.aspx?pagetype=…` becomes `https://main.aspx/`. `someone@example.com` becomes an `https://` link to `example.com` with user info. | Tests pin the contract's results (URL-056, URL-069). Is this what the product owner wants? An email address without `mailto:` is the most likely user mistake. |
 | G-05 | `UrlProblem` "whitespace after trimming" | **Decided 14 Dec 2026.** U+0020 is allowed inside a URL; any other whitespace, C0 control or DEL is `unparseable`. | URL-043, URL-063, URL-071, URL-072, URL-076, URL-077, URL-079, EDIT-017. |
 | G-06 | §5.1.3 | No rule on user info (`https://trusted.example@evil.example`), IDN homographs, or IP-address hosts, which are all phishing-shaped. | Allowed, as the contract says (URL-010, URL-011). Raised so it's a decision, not an accident. |
@@ -710,17 +731,17 @@ These tests run in Node without a DOM, and §7.5 forbids jsdom and Testing Libra
 
 | Requirement | Tests |
 |---|---|
-| §2 Allowed URL schemes | URL-001–012, URL-020–025, URL-030–044, URL-050–057, URL-060–069, URL-076–079, URL-096–099 |
+| §2 Allowed URL schemes | URL-001–012, URL-020–025, URL-030–044, URL-050–057, URL-060–069, URL-076–079, URL-096–104 |
 | §2 Display text / fallback / no text | DISP-009–014, CFG-030–034 |
 | §2 Display as, Open in | DISP-001–005, DISP-008, CFG-002–008 |
 | §2 Editing, Empty URL, Read-only | DISP-015–019, EDIT-001–018 |
 | §3 L-1 … L-7 (VERIFY) | Out of scope (§5); L-7 partly by STORE-022, STORE-023 |
 | §4 Validation: names | NAME-001–019, CFG-009–014 |
-| §4 Validation: styleClass | CFG-015–025 |
+| §4 Validation: styleClass | CFG-015–025, CFG-045, CFG-046 |
 | §4 Validation: enums | CFG-001–008 |
 | §5.1 step 1 (not readable) | DISP-017, DISP-024 |
 | §5.1 step 2 (empty) | URL-080, DISP-015, DISP-016 |
-| §5.1 step 3 (normalise, allow-list) | URL-001–099, DISP-020–023, DISP-032 |
+| §5.1 step 3 (normalise, allow-list) | URL-001–104, DISP-020–023, DISP-032 |
 | §5.1 step 4 (display text, no-text warning) | DISP-009–014, DISP-030, CFG-030–036 |
 | §5.1 step 5 (tooltip) | DISP-006 (rest out of scope, G-30) |
 | §5.2 Display (target, rel, new-tab note, app links) | DISP-001–008 |
@@ -733,7 +754,7 @@ These tests run in Node without a DOM, and §7.5 forbids jsdom and Testing Libra
 | §5.5 Icon data URI | WR-002, WR-003, WR-034, WR-036 |
 | §5.6 `@import`, `@scope` | CSS-001–043 |
 | §5.6 Class contract | EX-004 (view out of scope) |
-| §5.7 Failure handling | CFG-004, CFG-010, CFG-021, STORE-010–013, STORE-022, WR-038, WARN-001–013 |
+| §5.7 Failure handling | CFG-004, CFG-010, CFG-021, CFG-045, CFG-046, STORE-010–013, STORE-022, WR-038, WARN-001–013 |
 | §5.8 States | DISP-001, DISP-002, DISP-013, DISP-015–024 |
 | §6 Accessibility | DISP-008 (new-tab note), EX-011; the rest out of scope |
 | §7.2 Floor list | every bullet is covered: url.ts (URL-*), display.ts (DISP-*), config.ts (NAME-*, CFG-*), webResource.ts (WR-*), stylesheet.ts (CSS-005 to CSS-014, CSS-023 to CSS-043; encoded forms: CSS-031 to CSS-033), examples (EX-002 to EX-005) |
@@ -744,18 +765,18 @@ These tests run in Node without a DOM, and §7.5 forbids jsdom and Testing Libra
 
 | Export | Tests |
 |---|---|
-| `checkUrl`, `UrlCheck`, `UrlProblem`, `UrlKind` | URL-001–099; cross-checked by DISP-007, EDIT-014 |
+| `checkUrl`, `UrlCheck`, `UrlProblem`, `UrlKind` | URL-001–104; cross-checked by DISP-007, EDIT-014 |
 | `checkEdit`, `EditCheck` | EDIT-001–005, EDIT-007–018 |
 | `EDIT_MESSAGES` | EDIT-005, EDIT-006, EDIT-007 |
 | `resolveDisplay`, `DisplayInput`, `DisplayState` | DISP-001–032 |
-| `parseConfig`, `RawProperties`, `ControlConfig`, `ParsedConfig` | CFG-001–044 |
+| `parseConfig`, `RawProperties`, `ControlConfig`, `ParsedConfig` | CFG-001–046 |
 | `webResourceName` | NAME-001–019, CFG-012 |
 | `webResourceQuery` | QRY-001–003, STORE-002 |
 | `readWebResource`, `WebResourceResult`, `WebResourceProblem` | WR-001–045, STORE-002, STORE-008, STORE-025, EX-015 |
 | `WEB_RESOURCE_TYPES`, `MAX_WEB_RESOURCE_BYTES` | WR-000, WR-020–024, EX-003, EX-015 |
 | `prepareStylesheet`, `PreparedStylesheet` | CSS-002–043, EX-002 |
 | `SCOPE_ROOT` | CSS-001 |
-| `createWarner`, `Warning` | WARN-001–013; `Warning` shape by CFG-035, CFG-040 |
+| `createWarner`, `Warning` | WARN-001–013, CFG-046; `Warning` shape by CFG-035, CFG-040 |
 | `createWebResourceStore`, `WebResourceStore`, `WebApiLike` | STORE-002–029 |
 | `REQUEST_TIMEOUT_MS` | STORE-001, STORE-014, STORE-016 |
 | Types `DisplayAs`, `OpenIn`, `IconStyle`, `WebResourceKind` | through CFG-001–008, DISP-002–004, WR-012 |
@@ -766,19 +787,19 @@ No contract export is untested. §5.4 and the VERIFY items are deliberately left
 
 | Module | spec | boundary | adversarial | robustness | contract | Total |
 |---|---|---|---|---|---|---|
-| url.ts: `checkUrl` (URL) | 26 | 20 | 19 | 2 | 6 | 73 |
+| url.ts: `checkUrl` (URL) | 27 | 21 | 22 | 2 | 6 | 78 |
 | url.ts: `checkEdit` (EDIT) | 7 | 5 | 1 | 1 | 4 | 18 |
 | display.ts (DISP) | 19 | 4 | 0 | 2 | 7 | 32 |
 | config.ts: `webResourceName` (NAME) | 6 | 6 | 4 | 2 | 1 | 19 |
-| config.ts: `parseConfig` (CFG) | 16 | 9 | 1 | 4 | 7 | 37 |
+| config.ts: `parseConfig` (CFG) | 16 | 9 | 1 | 4 | 9 | 39 |
 | webResource.ts: query (QRY) | 1 | 1 | 0 | 0 | 1 | 3 |
 | webResource.ts: read and constants (WR) | 13 | 14 | 7 | 5 | 7 | 46 |
 | stylesheet.ts (CSS) | 17 | 4 | 14 | 3 | 5 | 43 |
 | warnings.ts (WARN) | 3 | 2 | 2 | 1 | 5 | 13 |
 | data.ts (STORE) | 11 | 2 | 4 | 3 | 9 | 29 |
 | examples (EX) | 16 | 0 | 1 | 0 | 0 | 17 |
-| **Total** | **135** | **67** | **53** | **23** | **52** | **330** |
+| **Total** | **136** | **68** | **56** | **23** | **54** | **337** |
 
-60 of the 330 depend wholly or partly on an assumption in §4 that is still open, and name it in **Assumes**. Every gap in §4.1 is decided.
+56 of the 337 depend wholly or partly on an assumption in §4 that is still open, and name it in **Assumes**. Every gap in §4.1 is decided.
 
-Many IDs are table-driven (`test.each`), so Jest runs 971 test cases: url 312, config 192, webResource 141, stylesheet 122, display 108, data 45, examples 31, warnings 20.
+Many IDs are table-driven (`test.each`), so Jest runs 1,046 test cases: url 385, config 194, webResource 141, stylesheet 122, display 108, data 45, examples 31, warnings 20.

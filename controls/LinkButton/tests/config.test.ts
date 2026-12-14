@@ -1,5 +1,6 @@
 import { parseConfig, webResourceName } from "../LinkButton/logic/config";
 import type { ParsedConfig, RawProperties } from "../LinkButton/logic/config";
+import { createWarner } from "../LinkButton/logic/warnings";
 import { deepFreeze, expectFast, mulberry32, thrownBy } from "./helpers/fixtures";
 
 // docs/test-plan.md §2.4 and §2.5. IDs match the plan.
@@ -316,6 +317,36 @@ describe("parseConfig: styleClass", () => {
       expect(thrownBy(() => (parsed = parseConfig(raw({ styleClass }))))).toBeUndefined();
       expect(parsed?.config.styleClasses).toStrictEqual([]);
     });
+  });
+
+  // Contract, §4 and §5.7: one warning key per invalid styleClass token (added after fault seeding).
+  test("CFG-045: each invalid token has its own key, distinct from the key for a styleClass that isn't text", () => {
+    const tokens = parseConfig(raw({ styleClass: "1bad 2bad" }));
+    expect(tokens.config.styleClasses).toStrictEqual([]);
+    expect(tokens.warnings).toHaveLength(2);
+    expect(messages(tokens)).toContain("1bad");
+    expect(messages(tokens)).toContain("2bad");
+    const tokenKeys = keys(tokens);
+    expect(new Set(tokenKeys).size).toBe(2);
+
+    const notText = parseConfig(raw({ styleClass: 42 }));
+    expect(notText.config.styleClasses).toStrictEqual([]);
+    expect(notText.warnings.length).toBeGreaterThanOrEqual(1);
+    expect(keys(notText).filter((key) => tokenKeys.includes(key))).toEqual([]);
+  });
+
+  test("CFG-046: passed through createWarner, both token warnings are logged", () => {
+    const log = jest.fn<void, [string]>();
+    const warn = createWarner(log);
+    const parsed = parseConfig(raw({ styleClass: "1bad 2bad" }));
+    for (const warning of parsed.warnings) {
+      warn(warning);
+    }
+    expect(log.mock.calls).toEqual(parsed.warnings.map((warning) => [warning.message]));
+    expect(log).toHaveBeenCalledTimes(2);
+    const logged = log.mock.calls.map(([message]) => message).join("\n");
+    expect(logged).toContain("1bad");
+    expect(logged).toContain("2bad");
   });
 
   test("CFG-025: 2,000 tokens", () => {

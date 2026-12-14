@@ -67,7 +67,7 @@ describe("checkUrl: Office links", () => {
     expect(checkUrl(value)).toStrictEqual(ok(href, "app"));
   });
 
-  describe("assumes G-03: Office link grammar", () => {
+  describe("G-03 (decided 14 Dec 2026): Office link grammar", () => {
     test("URL-034: the carried scheme is case-insensitive", () => {
       expect(checkUrl("ms-word:ofe|u|HTTPS://x.example/a.docx")).toStrictEqual(ok("ms-word:ofe|u|HTTPS://x.example/a.docx", "app"));
     });
@@ -114,6 +114,65 @@ describe("checkUrl: Office links", () => {
       expect(checkUrl(value)).toStrictEqual(fail("officeTargetNotAllowed"));
     },
   );
+
+  // §5.1 as amended on 14 Dec 2026, after fault seeding.
+  const OFFICE = ["ms-word", "ms-excel", "ms-powerpoint"];
+
+  test.each(
+    OFFICE.flatMap((scheme) =>
+      ["OFE|u|", "OfV|U|", "ofe|U|", "OFV|u|", "oFe|u|"].map((command) => [`${scheme}:${command}https://a.com/d.docx`]),
+    ),
+  )("URL-100: the command and its |u| are accepted in any case: %j", (value) => {
+    expect(checkUrl(value)).toStrictEqual(ok(new URL(value).href, "app"));
+  });
+
+  test.each(
+    OFFICE.flatMap((scheme) => [
+      `${scheme}:nft|u|https://a.com/t.dotx|s|https://a.com/f`,
+      `${scheme}:NFT|u|https://a.com/t.dotx`,
+      `${scheme}:Nft|U|https://a.com/t.dotx|s|https://a.com/f`,
+      `${scheme}:nft|u|https://a.com/t.dotx`,
+    ]),
+  )("URL-101: the nft command is refused in any case, whatever its addresses: %j", (value) => {
+    expect(checkUrl(value)).toStrictEqual(fail("officeTargetNotAllowed"));
+  });
+
+  test.each(
+    OFFICE.flatMap((scheme) => [
+      `${scheme}:ofe|u|https://a.com/d|s|javascript:alert(1)`,
+      `${scheme}:https://a.com/d|s|javascript:alert(1)`,
+      `${scheme}:ofe|u|https://a.com/d|s|https://b.com`,
+      `${scheme}:https://a.com/d|s|https://b.com`,
+      `${scheme}:OFV|U|https://a.com/a|b.docx`,
+      `${scheme}:ofe|u|https://a.com/d?x=1|2`,
+      `${scheme}:https://a.com/d|`,
+    ]),
+  )("URL-102: a literal | in the carried address is refused, in the long and short forms: %j", (value) => {
+    expect(checkUrl(value)).toStrictEqual(fail("officeTargetNotAllowed"));
+  });
+
+  test.each([
+    "ms-word:ofe|u|https://a.com/d%7Cx.docx",
+    "ms-word:ofv|u|https://a.com/d%7cx.docx",
+    "ms-excel:https://a.com/d%7Cx.xlsx",
+    "ms-powerpoint:OFE|U|https://a.com/d?x=1%7C2",
+  ])("URL-103: an encoded pipe is accepted: %j", (value) => {
+    expect(checkUrl(value)).toStrictEqual(ok(new URL(value).href, "app"));
+  });
+
+  test.each(
+    OFFICE.flatMap((scheme) => [
+      `${scheme}:abc|u|https://a.com/d.docx`,
+      `${scheme}:ofx|u|https://a.com/d.docx`,
+      `${scheme}:ofe|https://a.com/d.docx`,
+      `${scheme}:ofe|x|https://a.com/d.docx`,
+      `${scheme}:ofe||https://a.com/d.docx`,
+      `${scheme}:ofe|u|ofe|u|https://a.com/d.docx`,
+      `${scheme}:|u|https://a.com/d.docx`,
+    ]),
+  )("URL-104: only ofe|u|, ofv|u| and the short form are accepted: %j", (value) => {
+    expect(checkUrl(value)).toStrictEqual(fail("officeTargetNotAllowed"));
+  });
 
   test("URL-040: a carried 'https:' with nothing after it is refused", () => {
     expect(checkUrl("ms-word:ofe|u|https:").ok).toBe(false);

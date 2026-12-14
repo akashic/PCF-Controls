@@ -93,6 +93,9 @@ export const URL_CORPUS: readonly CorpusEntry[] = [
   app("ms-excel:https://contoso.sharepoint.com/b.xlsx"),
   app("ms-powerpoint:ofe|u|http://intranet.example/c.pptx"),
   app("MS-WORD:ofe|u|https://x.example/a.docx"),
+  app("ms-word:OfV|U|https://x.example/a.docx"),
+  app("ms-powerpoint:OFE|u|https://x.example/c.pptx"),
+  app("ms-word:ofe|u|https://a.com/d%7Cx.docx"),
   app("Ms-Excel:https://x.example/b.xlsx"),
   app("ms-word:ofe|u|https://x.example/My Doc.docx"),
   app("ms-word:ofe|u|https://sp/My Doc.docx"),
@@ -130,6 +133,11 @@ export const URL_CORPUS: readonly CorpusEntry[] = [
   unsafe(`https://exa${ZWSP}mple.com`),
   unsafe(`https://x.com/${RLO}fdp.exe`),
   unsafe(`tel:+61${String.fromCharCode(0xad)}3`),
+  unsafe("ms-word:nft|u|https://a.com/t.dotx|s|https://a.com/f"),
+  unsafe("ms-word:NFT|u|https://a.com/t.dotx"),
+  unsafe("ms-word:ofe|u|https://a.com/d|s|javascript:alert(1)"),
+  unsafe("ms-word:https://a.com/d|s|javascript:alert(1)"),
+  unsafe("ms-excel:ofe|u|https://a.com/d|s|https://b.com"),
   unsafe(`https://x.com/a${TAG_A}b`),
   unsafe(`https://x.com/a${String.fromCodePoint(0x1d173)}b`),
   unsafe(`https://exa${String.fromCharCode(0x34f)}mple.com`),
@@ -160,10 +168,14 @@ export function prefixed(value: string): string {
   return /^[A-Za-z][A-Za-z0-9+.-]*:/.test(trimmed) ? trimmed : "https://" + trimmed;
 }
 
-/** What an Office link carries: the text after the scheme, after a leading `<command>|u|` if present. */
+/**
+ * What an Office link carries (§5.1 as amended 14 Dec 2026): the text after the scheme,
+ * after a leading `ofe|u|` or `ofv|u|` (any case) if present. Any other text, `nft|u|`
+ * included, is read as the short form, so its address can't start with http(s).
+ */
 export function officeCarried(href: string, protocol: string): string {
   const rest = href.slice(protocol.length);
-  const long = /^[A-Za-z]+\|u\|(.*)$/i.exec(rest);
+  const long = /^of[ev]\|u\|(.*)$/i.exec(rest);
   return long ? long[1] : rest;
 }
 
@@ -196,6 +208,9 @@ export function safeHrefProblems(value: unknown, result: UrlCheck): string[] {
   }
   if (OFFICE_PROTOCOLS.has(protocol) && !/^https?:\/\//i.test(officeCarried(result.href, protocol))) {
     problems.push(`(e) Office link ${JSON.stringify(result.href)} doesn't carry an http(s) address`);
+  }
+  if (OFFICE_PROTOCOLS.has(protocol) && officeCarried(result.href, protocol).includes("|")) {
+    problems.push(`(e) Office link ${JSON.stringify(result.href)} carries a literal | (§5.1, amended 14 Dec 2026)`);
   }
   if (typeof value === "string") {
     // eslint-disable-next-line no-control-regex
@@ -237,6 +252,10 @@ export const URL_FUZZ_TOKENS: readonly string[] = [
   "MS-EXCEL:",
   "ms-powerpoint:",
   "ofe|u|",
+  "OFV|U|",
+  "nft|u|",
+  "|s|",
+  "%7C",
   "|",
   ":",
   "%0A",
