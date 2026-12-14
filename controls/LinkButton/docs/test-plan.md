@@ -1,8 +1,21 @@
 # Test plan: `LinkButton` (independent tests)
 
 > **Author:** the independent test agent (requirements §7.5). Written on 14 December 2026 from `docs/requirements.md` and the code contract only (commit `5f85c7c`, "LinkButton: code contract for independently written tests"). No implementation existed: every contract function was a stub that throws.
-> **Status:** for the product owner's review. Nothing here changes the requirements or the contract. Where they don't fix an expected result, §4 lists the gap and the assumption the tests make, and each affected test names the gap in its **Assumes** column.
-> **Notation:** inputs are written as JavaScript string literals, so `"\t"` is a tab and `"\\"` is one backslash. `\|` in a table is a literal `|`. "≡" means "the same URL once parsed": `new URL(a).href === new URL(b).href` (see G-01).
+> **Status:** approved by the product owner on 14 December 2026, with decisions on G-01, G-05, G-17, G-19, G-23 and G-24 (§4). Those decisions amend the requirements and the contract TSDoc, and this plan has been updated for them. The tests are in `controls/LinkButton/tests/`. Where the requirements still don't fix an expected result, §4 lists the gap and the assumption the tests make, and each affected test names the gap in its **Assumes** column.
+> **Notation:** inputs are written as JavaScript string literals, so `"\t"` is a tab and `"\\"` is one backslash. `\|` in a table is a literal `|`. Since G-01 was decided, "href ≡ X" means `href === new URL(X).href` exactly, and literal hrefs are given where they help.
+
+### Product owner decisions (14 December 2026)
+
+| Gap | Decision |
+|---|---|
+| G-01 | `href` is `new URL(prefixed).href`, where `prefixed` is the trimmed value, with `https:` added before `//` or `https://` added when there's no scheme. Examples: `TEL:+612` → `tel:+612`; `HTTPS://Example.COM` → `https://example.com/`; `http:foo` → `http://foo/`. For Office links, the carried address must be http(s) both before and after normalising. |
+| G-05 | The plain space U+0020 is allowed inside a URL. Tabs, line breaks, every other whitespace (U+00A0, U+2028, …), C0 controls and DEL make it `unparseable`. `my site.com`, `java script:x` and `javascript :x` are still `unparseable`, because `new URL` throws. `checkEdit` still saves the trimmed text as typed. |
+| G-17 | The svg `dataUri` is `data:image/svg+xml;base64,` + the stored content with all whitespace removed. |
+| G-19 | `webresourcetype` must be the number 2 (css) or 11 (svg). The string `"2"` is `wrongType`. |
+| G-23 | An `@import` rule runs to its `;` at bracket depth 0 (skipping strings, comments and `( )`), or to the end of a `{…}` block if one comes first. A `}` that closes an enclosing block ends it just before that `}`. |
+| G-24 | `prepareStylesheet` removes every `}` outside strings and comments that closes no open `{`. `removedImports` counts only `@import` rules. An unterminated `/*` is kept as written. |
+
+The other assumptions in §4 stand.
 
 ---
 
@@ -54,14 +67,16 @@ Tests that depend on an assumption from §4 sit in a `describe("assumes G-nn: �
   - (a) `new URL(result.href)` doesn't throw;
   - (b) its `protocol`, lower-cased, is one of `http: https: mailto: tel: msteams: ms-word: ms-excel: ms-powerpoint:`;
   - (c) `kind === "web"` exactly when the protocol is `http:` or `https:`;
-  - (d) `href` has no character matching `/\s/`;
-  - (e) for an Office protocol, the carried address (what follows the scheme, after a leading `<command>|u|` if present) matches `/^https?:\/\//i`.
+  - (d) `href` has no whitespace other than U+0020, and no C0 control or DEL (G-05);
+  - (e) for an Office protocol, the carried address (what follows the scheme, after a leading `<command>|u|` if present) matches `/^https?:\/\//i`;
+  - (f) `href === new URL(prefixed(value)).href`, where `prefixed` is the G-01 rule written in the test;
+  - (g) the trimmed value has no whitespace other than U+0020, and no C0 control or DEL (G-05). The parser would percent-encode or strip them, so (d) alone can't see them.
 - **Deep freezing.** `deepFreeze(obj)` is used on inputs, so a function that mutates its input throws in the test.
 - **Timing bound.** `expectFast(fn, ms = 1000)` runs `fn` and asserts it took under `ms` milliseconds. It's used only for ReDoS-style inputs, and the bound is generous so CI noise doesn't fail it.
 
 ### 1.4 Conventions
 
-- Assert exact results with `toStrictEqual` where the contract fixes the whole object. Use `toMatchObject` only where a field is unspecified (G-01, G-11).
+- Assert exact results with `toStrictEqual` where the contract fixes the whole object. Use `toMatchObject` only where a field is unspecified (G-11).
 - For a security test, the first assertion is `ok === false`, which every reading allows. The exact `problem` is a separate assertion, and it's marked when it depends on G-09 or G-15.
 - No snapshots. Every expected value is written in the test, so a reviewer can check it against the requirements.
 - Every test must currently fail with "not implemented", which proves it runs the stub. The example-file tests also fail with "file not found" until the implementer adds them.
@@ -78,38 +93,38 @@ Categories: **spec** (documented behaviour), **boundary**, **adversarial** (mali
 
 | ID | Verifies | Input | Expected | Cat | Assumes |
 |---|---|---|---|---|---|
-| URL-001 | §2 schemes, §5.1.3 | `"https://example.com/path?q=1#f"` | `{ ok: true, kind: "web" }`, href ≡ input | spec | G-01 |
-| URL-002 | §2, §5.1.3 | `"http://example.com"` | ok, `web`, href ≡ `"http://example.com/"` | spec | G-01 |
-| URL-003 | §2 "no scheme → https://", §7.2 | `"www.example.com"` | ok, `web`, href ≡ `"https://www.example.com"` | spec | G-01 |
-| URL-004 | §5.1.3 | `"example.com/path?q=1#f"` | ok, `web`, href ≡ `"https://example.com/path?q=1#f"` | spec | G-01 |
-| URL-005 | §5.1.3 `//`, §7.2 | `"//example.com/x"` | ok, `web`, href ≡ `"https://example.com/x"` | spec | G-01 |
-| URL-006 | §5.1.3 trim | `"  https://example.com  "`, `"\t\nhttps://example.com\r\n"` | ok, `web`, href has no whitespace | spec | — |
-| URL-007 | §5.1.3 case-insensitive, §7.2 | `"HTTPS://EXAMPLE.COM/Path"`, `"HtTp://example.com"` | ok, `web`; `new URL(href).protocol` is `https:` / `http:` | spec | — |
+| URL-001 | §2 schemes, §5.1.3 | `"https://example.com/path?q=1#f"` | `{ ok: true, kind: "web", href: "https://example.com/path?q=1#f" }` | spec | — |
+| URL-002 | §2, §5.1.3 | `"http://example.com"` | ok, `web`, href ≡ `"http://example.com/"` | spec | — |
+| URL-003 | §2 "no scheme → https://", §7.2 | `"www.example.com"` | ok, `web`, href `"https://www.example.com/"` | spec | — |
+| URL-004 | §5.1.3 | `"example.com/path?q=1#f"` | ok, `web`, href ≡ `"https://example.com/path?q=1#f"` | spec | — |
+| URL-005 | §5.1.3 `//`, §7.2 | `"//example.com/x"` | ok, `web`, href ≡ `"https://example.com/x"` | spec | — |
+| URL-006 | §5.1.3 trim | `"  https://example.com  "`, `"\t\nhttps://example.com\r\n"` | ok, `web`, href `"https://example.com/"` | spec | — |
+| URL-007 | §5.1.3 case-insensitive, §7.2, G-01 | `"HTTPS://EXAMPLE.COM/Path"`, `"HtTp://example.com"` | ok, `web`; href `"https://example.com/Path"`, `"http://example.com/"` | spec | — |
 | URL-008 | §5.1.3 (scheme present, so no prefix) | `"https:example.com"` | ok, `web`, href ≡ `"https://example.com/"` | boundary | — |
-| URL-009 | §5.1.3 `//` rule | `"///example.com"` | ok, `web`, host `example.com` | boundary | — |
-| URL-010 | §5.1.3 | `"https://127.0.0.1:8443/x"`, `"https://[::1]/"` | ok, `web` | boundary | — |
-| URL-011 | §5.1.3 | IDN homograph `"https://exаmple.com"` (Cyrillic а) | ok, `web` (no homograph rule; see G-06) | boundary | G-06 |
-| URL-012 | §5.1.3 trim | `"\uFEFFhttps://example.com\u00A0"` | ok, `web` (`String.prototype.trim` removes BOM and NBSP) | boundary | G-02 |
+| URL-009 | §5.1.3 `//` rule | `"///example.com"` | ok, `web`, href `"https://example.com/"` | boundary | — |
+| URL-010 | §5.1.3 | `"https://127.0.0.1:8443/x"`, `"https://[::1]/"` | ok, `web`, href unchanged | boundary | — |
+| URL-011 | §5.1.3, G-01 | IDN homograph `"https://exаmple.com"` (Cyrillic а) | ok, `web`, href `"https://xn--exmple-4nf.com/"` (no homograph rule; see G-06) | boundary | G-06 |
+| URL-012 | §5.1.3 trim | `"\uFEFFhttps://example.com\u00A0"` | ok, `web`, href `"https://example.com/"` (`String.prototype.trim` removes BOM and NBSP) | boundary | G-02 |
 
 **Allowed: apps**
 
 | ID | Verifies | Input | Expected | Cat | Assumes |
 |---|---|---|---|---|---|
-| URL-020 | §2, §5.1.3 | `"mailto:someone@example.com"` | ok, `kind: "app"`, href ≡ input | spec | G-01 |
+| URL-020 | §2, §5.1.3 | `"mailto:someone@example.com"` | ok, `kind: "app"`, href ≡ input | spec | — |
 | URL-021 | §2 | `"mailto:a@example.com?subject=Hi&cc=b@example.com"` | ok, `app` | spec | — |
 | URL-022 | §2 | `"tel:+61396004000"` | ok, `app` | spec | — |
 | URL-023 | §2 | `"msteams:/l/chat/0/0?users=a@example.com"` | ok, `app` | spec | — |
-| URL-024 | §5.1.3 case | `"MAILTO:A@EXAMPLE.COM"`, `"Tel:+61396004000"`, `"MsTeams:/l/chat/0/0"` | ok, `app` | spec | — |
+| URL-024 | §5.1.3 case, G-01 | `"MAILTO:A@EXAMPLE.COM"`, `"Tel:+61396004000"`, `"MsTeams:/l/chat/0/0"` | ok, `app`; href `"mailto:A@EXAMPLE.COM"`, `"tel:+61396004000"`, `"msteams:/l/chat/0/0"` | spec | — |
 | URL-025 | §2 | `"mailto:"`, `"tel:"`, `"msteams:"` (nothing after the scheme) | ok, `app` | boundary | G-07 |
 
 **Office schemes**
 
 | ID | Verifies | Input | Expected | Cat | Assumes |
 |---|---|---|---|---|---|
-| URL-030 | §5.1.3 Office long form, §7.2 | `"ms-word:ofe\|u\|https://contoso.sharepoint.com/a.docx"` | ok, `app`, href ≡ input | spec | G-01 |
+| URL-030 | §5.1.3 Office long form, §7.2 | `"ms-word:ofe\|u\|https://contoso.sharepoint.com/a.docx"` | ok, `app`, href ≡ input | spec | — |
 | URL-031 | §5.1.3 short form, §7.2 | `"ms-excel:https://contoso.sharepoint.com/b.xlsx"` | ok, `app` | spec | — |
 | URL-032 | §5.1.3 (`http` carried) | `"ms-powerpoint:ofe\|u\|http://intranet.example/c.pptx"` | ok, `app` | spec | — |
-| URL-033 | §5.1.3 case, §7.2 `MS-WORD:` | `"MS-WORD:ofe\|u\|https://x.example/a.docx"`, `"Ms-Excel:https://x.example/b.xlsx"` | ok, `app` | spec | — |
+| URL-033 | §5.1.3 case, §7.2 `MS-WORD:`, G-01 | `"MS-WORD:ofe\|u\|https://x.example/a.docx"`, `"Ms-Excel:https://x.example/b.xlsx"` | ok, `app`; href `"ms-word:ofe\|u\|https://x.example/a.docx"`, `"ms-excel:https://x.example/b.xlsx"` | spec | — |
 | URL-034 | §5.1.3 | carried scheme upper case: `"ms-word:ofe\|u\|HTTPS://x.example/a.docx"` | ok, `app` | boundary | G-03 |
 | URL-035 | §5.1.3 | open-for-view: `"ms-word:ofv\|u\|https://x.example/a.docx"` | ok, `app` | boundary | G-03 |
 | URL-036 | §5.1.3, §7.2 | `"ms-word:ofe\|u\|javascript:alert(1)"` | `{ ok: false, problem: "officeTargetNotAllowed" }` | adversarial | — |
@@ -119,7 +134,7 @@ Categories: **spec** (documented behaviour), **boundary**, **adversarial** (mali
 | URL-040 | §5.1.3 (prefix-match bugs) | `"ms-word:ofe\|u\|httpsx://x"`, `"ms-word:ofe\|u\|https-evil://x"`, `"ms-word:httpx://x"`, `"ms-word:ofe\|u\|https"`, `"ms-word:ofe\|u\|https:"` | `ok: false`. The first four are `officeTargetNotAllowed`. The last is either `officeTargetNotAllowed` or `unparseable` | adversarial | G-09 (last only) |
 | URL-041 | §5.1.3 | no document: `"ms-word:"`, `"ms-excel:ofe\|u\|"` | `officeTargetNotAllowed` | boundary | G-03 |
 | URL-042 | §5.1.3 (the `https://` prefix applies to the whole value only) | `"ms-word:ofe\|u\|contoso.sharepoint.com/a.docx"`, `"ms-word:www.example.com/a.docx"` | `officeTargetNotAllowed` | boundary | G-03 |
-| URL-043 | §5.1.3, `UrlProblem` "unparseable" | `"ms-word:ofe\|u\|https://x.example/My Doc.docx"` | `unparseable` (whitespace) | spec | G-05 |
+| URL-043 | G-05 (a plain space is allowed) | `"ms-word:ofe\|u\|https://x.example/My Doc.docx"` | ok, `app`, href unchanged (the space is kept in an opaque path) | spec | — |
 | URL-044 | §5.1.3 (all three schemes are checked) | URL-036 to URL-039 repeated with `ms-excel` and `ms-powerpoint` | the same results | adversarial | — |
 
 **App-relative and near-relative**
@@ -132,8 +147,8 @@ Categories: **spec** (documented behaviour), **boundary**, **adversarial** (mali
 | URL-053 | §5.1.3 (browsers read `/\` as `//`) | `"/\\evil.example"` | `relativePath` | adversarial | — |
 | URL-054 | §5.1.3 | `"//"` | `unparseable` (`https://` with no host) | boundary | — |
 | URL-055 | §5.1.3 | `"?pagetype=x"`, `"#frag"` | `unparseable` | boundary | — |
-| URL-056 | §5.1.3 | `"main.aspx?pagetype=entityrecord"` (no leading slash) | ok, `web`, host `main.aspx` | boundary | G-04 |
-| URL-057 | §5.1.3 (backslash hosts) | `"\\\\evil.example\\x"`, `"\\/evil.example"` | either `ok: false`, or ok with `kind: "web"` and protocol `https:`. Never relative, never `file:` | adversarial | — |
+| URL-056 | §5.1.3 | `"main.aspx?pagetype=entityrecord"` (no leading slash) | ok, `web`, href `"https://main.aspx/?pagetype=entityrecord"` | boundary | G-04 |
+| URL-057 | §5.1.3 (backslash hosts) | `"\\\\evil.example\\x"`, `"\\/evil.example"` | ok, `web`, href `"https://evil.example/x"`, `"https://evil.example/"`: never relative, never `file:` | adversarial | — |
 
 **Schemes not allowed**
 
@@ -142,10 +157,10 @@ Categories: **spec** (documented behaviour), **boundary**, **adversarial** (mali
 | URL-060 | §2, §5.1.3, §7.2 | `"javascript:alert(1)"` | `{ ok: false, problem: "schemeNotAllowed" }` | spec | — |
 | URL-061 | §7.2 mixed case | `"JavaScript:alert(1)"`, `"JAVASCRIPT:alert(1)"` | `schemeNotAllowed` | adversarial | — |
 | URL-062 | §7.2 leading whitespace | `"  javascript:alert(1)"`, `"\n\tjavascript:alert(1)"`; and `"\u00A0javascript:alert(1)"`, `"\uFEFFjavascript:alert(1)"` | `schemeNotAllowed` for the first two. `ok: false` for the last two | adversarial | G-02 (last two) |
-| URL-063 | §5.1.3 (the browser strips leading C0 controls; `trim` doesn't) | `"\u0000javascript:alert(1)"`, `"\u0001javascript:alert(1)"`, `"\u001Fjavascript:alert(1)"`, `"\u0001 javascript:alert(1)"` | `ok: false` (problem not fixed) | adversarial | — |
+| URL-063 | G-05 (C0 controls are unparseable; the browser would strip a leading one, `trim` doesn't) | `"\u0000javascript:alert(1)"`, `"\u0001javascript:alert(1)"`, `"\u001Fjavascript:alert(1)"`, `"\u0001 javascript:alert(1)"` | `unparseable` | adversarial | — |
 | URL-064 | `UrlProblem` "unparseable" (the browser removes tab, CR and LF) | `"java\tscript:alert(1)"`, `"java\nscript:alert(1)"`, `"java\rscript:alert(1)"`, `"javascript\n:alert(1)"`, `"java\tscript://example.com/%0Aalert(1)"` | `unparseable` | adversarial | — |
 | URL-065 | §7.2 "encoded forms" | percent-encoded: `"%6Aavascript:alert(1)"`, `"javascript%3Aalert(1)"`, `"java%0Ascript:alert(1)"`, `"\\u006aavascript:alert(1)"` → `ok: false`. Entity-encoded: `"javascript&colon;alert(1)"`, `"&#106;avascript:alert(1)"`, `"&#x6A;avascript:alert(1)"` → never a `javascript:` href | percent forms: `ok: false`. Entity forms: `ok: false`, or ok with `kind: "web"` and protocol `https:` | adversarial | G-08 |
-| URL-066 | §2 "anything else" | `data:text/html,<script>alert(1)</script>`, `data:image/svg+xml;base64,PHN2Zz4=`, `vbscript:msgbox(1)`, `file:///C:/Windows/win.ini`, `file://attacker/share`, `blob:https://example.com/uuid`, `about:blank`, `view-source:https://example.com`, `ms-msdt:/id PCWDiagnostic`, `ms-officecmd:{}`, `search-ms:query=x`, `ms-settings:`, `intent://x#Intent;end`, `ftp://example.com`, `sms:+61400000000`, `callto:x`, `skype:x`, `chrome://settings`, `jar:https://x!/`, `ws://x`, `wss://x`, `ldap://x`, `smb://x` | `ok: false`. `schemeNotAllowed` for each one without whitespace | adversarial | G-09 (`ms-msdt:`, which has a space) |
+| URL-066 | §2 "anything else" | `data:text/html,<script>alert(1)</script>`, `data:image/svg+xml;base64,PHN2Zz4=`, `vbscript:msgbox(1)`, `file:///C:/Windows/win.ini`, `file://attacker/share`, `blob:https://example.com/uuid`, `about:blank`, `view-source:https://example.com`, `ms-msdt:/id PCWDiagnostic`, `ms-officecmd:{}`, `search-ms:query=x`, `ms-settings:`, `intent://x#Intent;end`, `ftp://example.com`, `sms:+61400000000`, `callto:x`, `skype:x`, `chrome://settings`, `jar:https://x!/`, `ws://x`, `wss://x`, `ldap://x`, `smb://x` | `schemeNotAllowed` | adversarial | — |
 | URL-067 | §5.1.3 allow-list is exact | lookalikes: `mailtox:a@b`, `mailto2:a`, `telx:1`, `tel-evil:1`, `httpx://x`, `https-evil://x`, `http+x://x`, `https.evil://x`, `msteamsx:/l`, `xmsteams:/l`, `ms-wordx:https://x`, `ms-words:https://x`, `ms-word-x:https://x`, `ms-excelx:https://x`, `ms-powerpointx:https://x`, `ms-:x`, `web+mailto:x`, `xhttps://x`, `shttp://x` | `schemeNotAllowed` | adversarial | — |
 | URL-068 | §5.1.3 (the leading scheme decides) | `"javascript:alert('https://x')"`, `"javascript://https://x%0Aalert(1)"`, `"data:https://x"`, `"file:https://x"` | `schemeNotAllowed` | adversarial | — |
 | URL-069 | §5.1.3 scheme regex | `"localhost:3000"`, `"intranet:8080/x"`, `"example.com:8080/x"` | `schemeNotAllowed` (the regex reads `localhost:` as a scheme) | boundary | G-04 |
@@ -155,11 +170,15 @@ Categories: **spec** (documented behaviour), **boundary**, **adversarial** (mali
 | ID | Verifies | Input | Expected | Cat | Assumes |
 |---|---|---|---|---|---|
 | URL-070 | §5.1.3 | `"https://exa mple.com"` | `unparseable` | spec | — |
-| URL-071 | `UrlProblem` "whitespace after trimming" (`new URL` would accept it and encode it) | `"https://example.com/a b"` | `unparseable` | adversarial | — |
-| URL-072 | as above | inner `"\t"`, `"\n"`, `"\r"`, `"\f"`, `"\v"` in `"https://example.com/a?b"`; and inner `"\u00A0"`, `"\u2028"`, `"\u3000"` | `unparseable` | boundary | G-02 (non-ASCII) |
+| URL-071 | G-05, G-01 | `"https://example.com/a b"` | ok, `web`, href `"https://example.com/a%20b"` | spec | — |
+| URL-072 | G-05 | inside `"https://example.com/a?b"`: `"\t"`, `"\n"`, `"\r"`, `"\f"`, `"\v"`, `"\u00A0"`, `"\u2028"`, `"\u3000"`, `"\u0000"`, `"\u0001"`, `"\u001F"`, `"\u007F"` | `unparseable` | boundary | — |
 | URL-073 | §5.1.3 | `"https://"`, `"http://"`, `"https:"`, `"https:///"` | `unparseable` | boundary | — |
 | URL-074 | §5.1.3 | `"https://exa<mple.com"`, `"https://a\|b.com"`, `"https://example.com:99999"`, `"https://[::1"`, `"https://%"` | `unparseable` | boundary | — |
-| URL-075 | ordering of steps | `"javascript: alert(1)"` (whitespace and a banned scheme) | `ok: false`, `problem: "unparseable"` | contract | G-09 |
+| URL-075 | ordering of steps | `"javascript: alert(1)"` (a space is now allowed, so only the scheme fails); `"javascript:\talert(1)"` (a tab *and* a banned scheme) | `schemeNotAllowed`; `unparseable` | contract | G-09 (second only) |
+| URL-076 | G-05 accepted examples | `"tel:+61 3 9600 4000"`, `"mailto:a@b.c?subject=Hello there"`, `"https://x.com/a b"`, `"ms-word:ofe\|u\|https://sp/My Doc.docx"`, `"https://example.com/a?b c"` | ok; href `"tel:+61 3 9600 4000"`, `"mailto:a@b.c?subject=Hello%20there"`, `"https://x.com/a%20b"`, `"ms-word:ofe\|u\|https://sp/My Doc.docx"`, `"https://example.com/a?b%20c"` | spec | — |
+| URL-077 | G-05 refused examples | `"my site.com"`, `"java script:x"`, `"javascript :x"`, `"https://exa mple.com"` | `unparseable` (`new URL` throws) | spec | — |
+| URL-078 | G-01 examples | `"TEL:+612"`, `"HTTPS://Example.COM"`, `"http:foo"` | ok; href `"tel:+612"`, `"https://example.com/"`, `"http://foo/"` | spec | — |
+| URL-079 | G-05 (only U+0020 is allowed) | `"tel:+61\u00A03"`, `"mailto:a@b.c?subject=a\u2028b"`, `"https://x.com/a\u00A0b"` | `unparseable` | adversarial | — |
 
 **Empty, odd values, invariants**
 
@@ -169,9 +188,10 @@ Categories: **spec** (documented behaviour), **boundary**, **adversarial** (mali
 | URL-081 | "Never throws" | `42`, `true`, `{}`, `[]`, `() => 1` (cast) | doesn't throw. Either `ok: false`, or the safe-href invariant holds | robustness | G-12 |
 | URL-090 | "Never throws" | the whole corpus plus 5,000 seeded fuzz strings | none throws | contract | — |
 | URL-091 | §5.1.3, §9 (security) | as URL-090 | every ok result meets the safe-href invariant (§1.3) | adversarial | — |
-| URL-092 | normalising is idempotent | every ok result `r` in the corpus | `checkUrl(r.href)` is ok, with the same `kind` and href ≡ `r.href` | contract | — |
+| URL-092 | normalising is idempotent | every ok result `r` in the corpus | `checkUrl(r.href)` is ok, with the same `kind` and `href === r.href` | contract | — |
 | URL-093 | pure | the corpus, run twice in reverse order | identical results; one call doesn't change another's | contract | — |
 | URL-094 | ReDoS | `"https://example.com/" + "a".repeat(100_000)`; `"a:".repeat(50_000)`; `"/".repeat(100_000)` | each returns in under 1 s; the first is ok, `web` | robustness | — |
+| URL-095 | G-01 definition | the corpus plus the fuzz run | every ok `href === new URL(prefixed(value)).href`, with `prefixed` written in the test from the decision | contract | — |
 
 ### 2.2 `checkEdit` and `EDIT_MESSAGES` (`logic/url.ts`)
 
@@ -181,7 +201,7 @@ Categories: **spec** (documented behaviour), **boundary**, **adversarial** (mali
 | EDIT-002 | §5.3 | `"https://example.com"`, maxLength `null` | `{ ok: true, value: "https://example.com" }` | spec | — |
 | EDIT-003 | §5.3 "trimmed text as typed", §9 | `"  www.Example.com/Path  "` | `{ ok: true, value: "www.Example.com/Path" }`: no `https://`, case kept | spec | — |
 | EDIT-004 | §5.3, §9 | `"HTTPS://EXAMPLE.COM"`, `"//example.com/x"`, `"ms-word:ofe\|u\|https://x.example/a.docx"`, `" mailto:a@b.com "` | `value` equals the trimmed input exactly | spec | — |
-| EDIT-005 | §5.3 invalid | `"javascript:alert(1)"`, `"/main.aspx"`, `"https://a b"`, `"data:x"`, `"ms-word:ofe\|u\|file:///x"`, `"localhost:3000"`, `"java\nscript:alert(1)"`, `"https://a.example\nhttps://b.example"` (two pasted lines) | `{ ok: false, message: EDIT_MESSAGES.invalid }` | adversarial | — |
+| EDIT-005 | §5.3 invalid | `"javascript:alert(1)"`, `"/main.aspx"`, `"https://a b"`, `"my site.com"`, `"data:x"`, `"ms-word:ofe\|u\|file:///x"`, `"localhost:3000"`, `"java\nscript:alert(1)"`, `"https://a.example\nhttps://b.example"` (two pasted lines) | `{ ok: false, message: EDIT_MESSAGES.invalid }` | adversarial | — |
 | EDIT-006 | §5.3 wording, contract constant | — | `EDIT_MESSAGES.invalid === "Enter a web address, or a mailto, tel, Office or Teams link"` and `EDIT_MESSAGES.tooLong === "This web address is too long"` | spec | — |
 | EDIT-007 | contract "longer than maxLength" | a valid URL whose trimmed length is exactly 100, 99 and 101; maxLength 100 | 100 and 99 are ok; 101 is `{ ok: false, message: EDIT_MESSAGES.tooLong }` | boundary | — |
 | EDIT-008 | "after trimming" | two spaces, then a valid 100-character URL, then two spaces; maxLength 100 | ok; `value` is the 100 characters | boundary | — |
@@ -193,6 +213,7 @@ Categories: **spec** (documented behaviour), **boundary**, **adversarial** (mali
 | EDIT-014 | §5.3 "validate with the §5.1 rules" | the whole URL corpus, maxLength `null` | for non-blank `v`, `checkEdit(v).ok === checkUrl(v).ok`; when ok, `value === v.trim()` | contract | — |
 | EDIT-015 | "Never throws" | `null`, `undefined`, `42` cast to string, maxLength 100 | doesn't throw. `null` and `undefined` give `{ ok: true, value: null }` | robustness | G-12 |
 | EDIT-016 | the saved value is never normalised | every ok value from EDIT-014 | `value` never gains a scheme or trailing slash, and never changes case | contract | — |
+| EDIT-017 | G-05: spaces kept as typed | `" tel:+61 3 9600 4000 "`, `"https://x.com/a b"`, `"ms-word:ofe\|u\|https://sp/My Doc.docx"` | `value` is the trimmed input: `"tel:+61 3 9600 4000"`, `"https://x.com/a b"` (not `%20`), and the Office link unchanged | spec | — |
 
 ### 2.3 `resolveDisplay` (`logic/display.ts`)
 
@@ -200,12 +221,12 @@ Base input `B`: `{ url: "https://example.com/x", urlReadable: true, urlEditable:
 
 | ID | Verifies | Input | Expected | Cat | Assumes |
 |---|---|---|---|---|---|
-| DISP-001 | §5.1, §5.2, `DisplayState` link | `B` | `toStrictEqual({ kind: "link", mode: "link", href: H, text: "Open", title: H, target: "_blank", rel: "noopener noreferrer", newTabNote: true, showEdit: true })`, where `H = checkUrl(B.url).href` | spec | — |
+| DISP-001 | §5.1, §5.2, `DisplayState` link | `B` | `toStrictEqual({ kind: "link", mode: "link", href: "https://example.com/x", text: "Open", title: "https://example.com/x", target: "_blank", rel: "noopener noreferrer", newTabNote: true, showEdit: true })` | spec | — |
 | DISP-002 | §2 Display as | `B` with `displayAs: "button"` | as DISP-001, with `mode: "button"` | spec | — |
 | DISP-003 | §5.2 same tab | `B` with `openIn: "sameTab"` | `target: null`, `rel: "noreferrer"`, `newTabNote: false` | spec | — |
 | DISP-004 | §5.2 app links, §7.2 | url = each of `mailto:`, `tel:`, `msteams:`, `ms-word:` long, `ms-excel:` short and `ms-powerpoint:` (from the corpus); `openIn: "newTab"`; both modes | `target: null`, `rel: "noreferrer"`, `newTabNote: false` | spec | — |
-| DISP-005 | §2, §5.2 | url `"www.example.com"`, `newTab` | link; href ≡ `"https://www.example.com"`; `target: "_blank"` | spec | G-01 |
-| DISP-006 | §5.1.5 tooltip | url `"  www.example.com  "` and every ok URL in the corpus | `title === href`; title starts with `https://`, not the stored text | spec | — |
+| DISP-005 | §2, §5.2 | url `"www.example.com"`, `newTab` | link; href `"https://www.example.com/"`; `target: "_blank"` | spec | — |
+| DISP-006 | §5.1.5 tooltip | url `"  www.example.com  "` and every ok URL in the corpus | `title === href`; for the first, `title` is `"https://www.example.com/"`, not the stored text | spec | — |
 | DISP-007 | consistency with url.ts | every corpus URL that `checkUrl` accepts | `href === checkUrl(url).href` | contract | — |
 | DISP-008 | `newTabNote`, `rel` | every combination of displayAs × openIn × (web, app) | `newTabNote === (target === "_blank")`; `rel === "noopener noreferrer"` exactly when target is `_blank`, otherwise `"noreferrer"`; `target === "_blank"` exactly for web + newTab | contract | — |
 | DISP-009 | §5.1.4 trim | displayText `"  Open  the   folder  "` | `text: "Open  the   folder"` (inside spacing kept) | spec | — |
@@ -220,7 +241,7 @@ Base input `B`: `{ url: "https://example.com/x", urlReadable: true, urlEditable:
 | DISP-018 | ordering: editing is second | readable, editable, `editing: true`, with url valid, blank and unsafe, and texts blank | `toStrictEqual({ kind: "editing" })` | spec | — |
 | DISP-019 | "editing is ignored when urlEditable is false" | `editing: true`, `urlEditable: false`, with url valid, blank, unsafe and no-text | the same result as with `editing: false`: `link` (`showEdit: false`), `emptyReadOnly`, `unsafe` (`showEdit: false`), `noText` (`showEdit: false`) | spec | — |
 | DISP-020 | §5.1.3 unsafe, §5.8 | url `"  javascript:alert(1)  "`, editable `true`, then `false` | `toStrictEqual({ kind: "unsafe", text: "javascript:alert(1)", showEdit: true })`, then the same with `showEdit: false` | spec | — |
-| DISP-021 | every non-empty `UrlProblem` gives unsafe | `"/main.aspx"`, `"https://a b"`, `"data:x"`, `"ms-word:ofe\|u\|file:///x"` | `kind: "unsafe"`; `text` is the trimmed stored value | spec | — |
+| DISP-021 | every non-empty `UrlProblem` gives unsafe | `"/main.aspx"`, `"https://a b"`, `"java\tscript:x"`, `"data:x"`, `"ms-word:ofe\|u\|file:///x"` | `kind: "unsafe"`; `text` is the trimmed stored value | spec | — |
 | DISP-022 | `unsafe.text` is the stored value, trimmed only | `"  JAVASCRIPT:alert(1)"`, `"java\tscript:x"`, `"%6Aavascript:x"` | `text` is `"JAVASCRIPT:alert(1)"`, `"java\tscript:x"`, `"%6Aavascript:x"`: not lower-cased, decoded or stripped | spec | — |
 | DISP-023 | ordering: unsafe before no text | unsafe url and both texts blank | `unsafe` | contract | — |
 | DISP-024 | the full ordering | all 64 combinations of readable × editable × editing × url (web, app, blank, unsafe) × text (set, blank), against an oracle written from the contract order | each result's `kind` and `showEdit` match the oracle | contract | — |
@@ -315,7 +336,7 @@ Base raw `R`: `{ displayText: "Open", fallbackText: null, displayAs: "0", openIn
 | WR-000 | constants | — | `WEB_RESOURCE_TYPES` `toStrictEqual({ css: 2, svg: 11 })`; `MAX_WEB_RESOURCE_BYTES === 102400` | contract | — |
 | WR-001 | §5.5 css | `res(row(2, b64("a{color:red}")))`, name `N`, `"css"` | `toStrictEqual({ ok: true, kind: "css", name: N, text: "a{color:red}" })` | spec | — |
 | WR-002 | §5.5 svg | `res(row(11, S))`, where `S = b64('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"/>')` | `toStrictEqual({ ok: true, kind: "svg", name: N, dataUri: "data:image/svg+xml;base64," + S })` | spec | — |
-| WR-003 | "stored Base64 unchanged" | svg content `b64("\uFEFF<svg/>")` | the `dataUri` suffix is the stored string exactly (the BOM is not re-encoded or dropped) | contract | — |
+| WR-003 | "stored Base64 unchanged" (G-17: apart from whitespace) | svg content `b64("\uFEFF<svg/>")` | the `dataUri` suffix is the stored string exactly (the BOM is not re-encoded or dropped) | contract | — |
 | WR-004 | css BOM dropped | `b64("\uFEFFa{}")`; `b64("a{}\uFEFFb{}")` | `"a{}"`; `"a{}\uFEFFb{}"` (a BOM inside the text is kept) | spec | — |
 | WR-005 | UTF-8 | `b64("/* café — ✓ 😀 */ .x::after{content:'→'}")` | text round-trips exactly | spec | — |
 | WR-006 | the result names the argument | the row's `name` in a different case, or missing | ok, and `name` is the argument | boundary | G-19 |
@@ -325,11 +346,11 @@ Base raw `R`: `{ displayText: "Open", fallbackText: null, displayAs: "0", openIn
 | WR-010 | row count checked first | 2 rows, one with a wrong type and empty content | `ambiguous` | contract | G-15 |
 | WR-011 | §5.5 type check | css with `webresourcetype` 11, 3 (JS), 5 (PNG), 1 (HTML), 4 (XML), 0, `null`, missing, 2.5; svg with 2, 5, 3 | `wrongType` | spec | — |
 | WR-012 | type is per kind | the same type-2 row read as css and as svg; a type-11 row read both ways | css ok / svg `wrongType`; svg ok / css `wrongType` | spec | — |
-| WR-013 | string type | `webresourcetype: "2"` read as css | `wrongType` | robustness | G-19 |
+| WR-013 | G-19 string type | `webresourcetype: "2"` read as css; `"11"` read as svg | `wrongType` | robustness | — |
 | WR-014 | `empty` | content missing, `null`, `""`, `"   "`, `"\n"` | `empty` | spec | — |
 | WR-015 | non-string content | `42`, `{}`, `[]` | `ok: false`; never throws. Expected `empty` | robustness | G-12 |
 | WR-016 | invalid Base64 | `"@@@@"`, `"a"`, `"YQ="`, `"YQ==="`, `"===="`, `"YW-_"` (base64url), `"YWJj$"`, `'x"); background:url(https://evil/'`, `"PHN2Zz4=<script>"` | `notDecodable` (Node's `Buffer` would accept several of these without complaint) | adversarial | — |
-| WR-017 | forgiving Base64 | unpadded `"YQ"`; `"YW Jj\n"` | css text `"a"`; `"abc"` | boundary | G-17 |
+| WR-017 | forgiving Base64; G-17 `dataUri` | unpadded `"YQ"`; `"YW Jj\n"` read as css; svg content `b64("<svg/>")` with a space, a tab, CR and LF inserted | css text `"a"`; `"abc"`; svg `dataUri` is the prefix + the content with all whitespace removed | boundary | G-17 (padding only) |
 | WR-018 | invalid UTF-8 (a non-fatal decoder gives U+FFFD) | `b64Bytes` of `[0xC3,0x28]`, `[0xC0,0xAF]` (overlong), `[0xED,0xA0,0x80]` (surrogate), `[0xE2,0x82]` (truncated), `[0xFF]`, `[0xF8,0x88,0x80,0x80,0x80]`, `[0xF4,0x90,0x80,0x80]` (> U+10FFFF), and `"a{}"` + `[0xC3]` | `notDecodable`, for both kinds | adversarial | — |
 | WR-019 | valid UTF-8 with control characters | `b64("a{}\u0000\u0001")` | ok; the text keeps them | boundary | — |
 | WR-020 | §5.5 100 KB, "exactly this many is allowed" | `ascii(102400)`; `ascii(102401)` | ok (text length 102400); `tooLarge` | boundary | — |
@@ -348,7 +369,7 @@ Base raw `R`: `{ displayText: "Open", fallbackText: null, displayAs: "0", openIn
 | WR-033 | prolog order | `"  <?xml version=\"1.0\"?><svg>"` (whitespace before the declaration) | ok | boundary | G-18 |
 | WR-034 | sniff only, no sanitising (§5.5, §9) | `'<svg onload="alert(1)"><script>alert(1)</script></svg>'` | ok; `dataUri` carries the stored content unchanged | spec | — |
 | WR-035 | css is not sniffed | css text `"<svg>"` or `"<html>"` | ok, `kind: "css"` | boundary | — |
-| WR-036 | the data URI can't break out of `url("…")` or an attribute | every ok svg result in this file, plus the fuzz run | `dataUri` matches `/^data:image\/svg\+xml;base64,[A-Za-z0-9+/=\s]*$/` | adversarial | — |
+| WR-036 | the data URI can't break out of `url("…")` or an attribute (G-17: no whitespace) | every ok svg result in this file, plus the fuzz run | `dataUri` matches `/^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]*$/` | adversarial | — |
 | WR-037 | check order when several fail | wrong type + empty content → `wrongType`; 140,000 bytes of invalid UTF-8 → `notDecodable`; a 120 KB non-SVG → `tooLarge` | as stated | contract | G-15 |
 | WR-038 | failure shape | every failing case in this section | `ok: false`; `name` is the argument; `problem` is one of the 7 in `WebResourceProblem` (never `requestFailed` or `timeout`); `message` is non-empty and includes the name | contract | — |
 | WR-039 | "never throws" | 2,000 seeded responses: random shapes, types, Base64-ish and random-byte content, both kinds | none throws; every result fits `WebResourceResult` | contract | — |
@@ -368,23 +389,31 @@ Base raw `R`: `{ displayText: "Open", fallbackText: null, displayAs: "0", openIn
 | CSS-003 | empty | `""` | `{ css: "@scope (.linkbutton) {\n\n}", removedImports: 0 }` | boundary | — |
 | CSS-004 | "not parsed": text kept as written | CRLF line endings, tabs, Unicode, `\` escapes, `:scope.subtle .linkbutton__anchor {…}`, `@media`, `@supports`, `@layer x;`, `@keyframes`, `@font-face`, `@charset "UTF-8";`, `@namespace svg url(…);` | `css === wrap(input)`, `removedImports: 0` | spec | — |
 | CSS-005 | §7.2 braces in strings and comments | `a::after{content:"}"} /* } { */ b{content:'{'}` | `css === wrap(input)` | spec | — |
-| CSS-006 | unbalanced CSS isn't repaired | `"} a { color: red } @scope (.x) {"` | `css === wrap(input)` (documents G-24) | spec | G-24 |
-| CSS-007 | §5.6 `@import` removed | `'@import url("https://evil.example/x.css");\na{}'` | `removedImports: 1`; no `@import` left (case-insensitive); contains `a{}`. Exactly: `css === wrap("\na{}")` | spec | G-23 (exact form) |
-| CSS-008 | forms of `@import` | `@import "x.css";`, `@import url(x.css);`, `@import url('x.css') screen and (min-width: 100px);`, `@import url(x.css) layer(base) supports(display: grid);` (each followed by `\nb{}`) | `removedImports: 1`; no `@import` left; `b{}` kept | spec | — |
-| CSS-009 | case-insensitive name | `"@IMPORT 'x';"`, `"@Import 'x';"`, `"@iMpOrT 'x';"` | removed; count 1 each | spec | — |
-| CSS-010 | whitespace and position | `"@import\turl(x);"`, `"@import\nurl(x);"`, `"@import\r\n'x';"`, `"  @import 'x';"`, `"a{} @import 'x';"` (not at the start of a line) | removed; count 1 each | spec | G-23 (last) |
-| CSS-011 | several | 3 imports (top, middle, bottom) around 2 rules | `removedImports: 3`; none left; both rules kept | spec | — |
-| CSS-012 | reassembly attack (a single-pass replace) | `"@imp@import 'x';ort url(evil.css);"`, `"@@import 'a';import url(evil.css);"`, `"@IMP@import 'x';ORT url(evil.css);"` | no `@import` anywhere in `css` (case-insensitive); `removedImports ≥ 1` | adversarial | — |
-| CSS-013 | `;` inside the import's string or `url()` | `'@import "a;b.css";\na{color:red}'`; `'@import url("x.css?a=1;b=2") screen;\na{color:red}'`; `"@import url(data:text/css;base64,YXt9);\na{color:red}"` | no `@import` left; `a{color:red}` kept; `removedImports: 1` | adversarial | G-23 (the leftover isn't fixed) |
-| CSS-014 | no terminating `;` at the end | `"a{}\n@import url(x.css)"` | removed; count 1; `a{}` kept | boundary | G-23 |
+| CSS-006 | G-24 stray `}` removed | `"} a { color: red } @scope (.x) {"` | `css === wrap(" a { color: red } @scope (.x) {")`; `removedImports: 0` (an unclosed `{` is kept) | adversarial | — |
+| CSS-007 | §5.6 `@import` removed, G-23 | `'@import url("https://evil.example/x.css");\na{}'` | `toStrictEqual({ css: wrap("\na{}"), removedImports: 1 })` | spec | — |
+| CSS-008 | forms of `@import` | `@import "x.css";`, `@import url(x.css);`, `@import url('x.css') screen and (min-width: 100px);`, `@import url(x.css) layer(base) supports(display: grid);` (each followed by `\nb{}`) | `toStrictEqual({ css: wrap("\nb{}"), removedImports: 1 })` | spec | — |
+| CSS-009 | case-insensitive name | `"@IMPORT 'x';"`, `"@Import 'x';"`, `"@iMpOrT 'x';"` | `{ css: wrap(""), removedImports: 1 }` each | spec | — |
+| CSS-010 | whitespace and position | `"@import\turl(x);"`, `"@import\nurl(x);"`, `"@import\r\n'x';"` → `wrap("")`; `"  @import 'x';"` → `wrap("  ")`; `"a{} @import 'x';"` (not at the start of a line) → `wrap("a{} ")` | as stated; count 1 each | spec | — |
+| CSS-011 | several | `"@import 'a';\n.x{}\n@import 'b';\n.y{}\n@import 'c';"` | `{ css: wrap("\n.x{}\n\n.y{}\n"), removedImports: 3 }` | spec | — |
+| CSS-012 | reassembly attack (a single-pass replace) | `"@imp@import 'x';ort url(evil.css);"`, `"@@import 'a';import url(evil.css);"`, `"@IMP@import 'x';ORT url(evil.css);"` | no `@import` anywhere in `css` (case-insensitive); `removedImports ≥ 1`. Low severity since G-24: an `@import` inside `@scope` is inert | adversarial | N-8 |
+| CSS-013 | G-23: `;` inside strings and `( )` | `'@import "a;b.css";\na{color:red}'`; `'@import url("x.css?a=1;b=2") screen;\na{color:red}'`; `"@import url(data:text/css;base64,YXt9);\na{color:red}"`; `"@import /* ; */ url(\"a;b\") screen and (x:y);\na{color:red}"` | `{ css: wrap("\na{color:red}"), removedImports: 1 }` each | adversarial | — |
+| CSS-014 | G-23: no `;` before the end | `"a{}\n@import url(x.css)"` | `{ css: wrap("a{}\n"), removedImports: 1 }` | boundary | — |
 | CSS-015 | other at-rules and the bare word | `"@imports x;"`, `"@import-foo x;"`; `".import{}"`, `"a{content:'import'}"` | the first two kept, count 0. The last two are certainly kept, count 0 | boundary | G-23 (first two) |
 | CSS-016 | `@import` inside a comment or a string | `"/* @import 'x'; */ a{}"`, `"a::after{content:'@import x;'}"` | doesn't throw; `a{}` / `a::after{` kept | robustness | G-23 |
 | CSS-017 | scale | 100 KB with 5,000 imports; 100 KB of rules after a single `@import` with no `;` | count 5,000; both under 1 s | robustness | — |
 | CSS-018 | output shape | every input here and in the fuzz run | `css` starts with `"@scope (.linkbutton) {\n"` and ends with `"\n}"`; `removedImports` is a non-negative integer | contract | — |
 | CSS-019 | "never throws" | `null`, `undefined`, `42` (cast) | doesn't throw. Expected `{ css: wrap(""), removedImports: 0 }` | robustness | G-12 |
 | CSS-020 | fuzz | 2,000 seeded strings from the tokens `@import`, `@IMPORT`, `;`, `{`, `}`, `"`, `'`, `/*`, `*/`, `url(`, newline, letters | never throws; CSS-018 holds | contract | — |
-| CSS-021 | an unterminated comment is kept | `"a{} /*"` | `css === wrap("a{} /*")` (the closing brace falls inside the comment; harmless, because each web resource gets its own `<style>`) | boundary | G-24 |
+| CSS-021 | G-24: an unterminated comment is kept | `"a{} /*"`; `"a{} /* } "` | `css === wrap(input)` (the `}` inside the open comment isn't removed; the closing brace falls inside the comment, which is harmless because each web resource gets its own `<style>`) | boundary | — |
 | CSS-022 | idempotent removal | for every CSS-007 to CSS-014 input | `prepareStylesheet(input)` gives the same result on a second call (no state kept between calls, e.g. a global regex's `lastIndex`) | contract | — |
+| CSS-023 | G-24 examples | `".a{} } .b{color:red}"`; `"}}.a{}"`; `"@media x{.a{}}}.b{}"` | `wrap(".a{}  .b{color:red}")`; `wrap(".a{}")`; `wrap("@media x{.a{}}.b{}")`; `removedImports: 0` | spec | — |
+| CSS-024 | G-24: `}` in strings and comments kept | `".a{content:\"}\"} /* } */ .b{content:'}'}"`; `"/* } */ } .a{}"` | unchanged; `wrap("/* } */  .a{}")` | spec | — |
+| CSS-025 | G-24: `removedImports` excludes braces | `"} } .a{}"`; `"@import 'x';}"` | `{ css: wrap("  .a{}"), removedImports: 0 }`; `{ css: wrap(""), removedImports: 1 }` | contract | — |
+| CSS-026 | G-23 example: a block ends the import | `"@import url(x)\n.a{color:red;}\n.b{}"`; `"@import url(x) {a:b} .c{}"` | `{ css: wrap("\n.b{}"), removedImports: 1 }`; `{ css: wrap(" .c{}"), removedImports: 1 }` | spec | — |
+| CSS-027 | G-23 example: an enclosing `}` ends the import | `".a{@import x} .b{}"` | `css === wrap(".a{} .b{}")`; `removedImports: 1` | spec | N-6 (count) |
+| CSS-028 | escaped quote in a string | `"a{content:\"\\\"}\"} }"` (a string holding `\"}`, then a stray `}`) | `css === wrap("a{content:\"\\\"}\"} ")` | adversarial | N-1 |
+| CSS-029 | G-24 invariant: nothing can close `@scope` early | the CSS-020 fuzz run (alphabet without newline or backslash, see N-1) and every input above | in the inner text, scanning outside strings and comments, brace depth never goes below 0 | adversarial | — |
+| CSS-030 | a line break ends a string (CSS tokenizer) | `".a{content:\"x\n} } .b{color:red}\"}"`, the same with `'` and `\r\n`, and with `\f` | in the inner text, scanned the way a browser does (an unescaped line break ends the string), brace depth never goes below 0 | adversarial | N-1 |
 
 ### 2.9 `createWarner` (`logic/warnings.ts`)
 
@@ -484,7 +513,8 @@ Careless implementations these tests catch:
 - **Prefix or substring matching** (`startsWith("http")`, `includes("mailto")`): URL-067, URL-068.
 - **A regex without anchors, or with the `m` flag**: URL-068, NAME-015.
 - **Comparing the scheme before lower-casing it**: URL-007, URL-024, URL-033, URL-061.
-- **Trusting `new URL()` to reject whitespace**: it encodes spaces in the path, so `https://example.com/a b` parses (URL-071).
+- **Treating every whitespace character like the plain space**: U+0020 is allowed (G-05), but a tab, line break, NBSP, U+2028, C0 control or DEL must still be `unparseable`, even though `new URL()` would quietly strip or encode it (URL-063, URL-064, URL-072, URL-079).
+- **Returning the prefixed string instead of `new URL(…).href`** (G-01): URL-078, URL-095.
 - **Checking `ms-word` but not `ms-excel` or `ms-powerpoint`** (URL-044).
 - **Testing the Office carried address with `startsWith("http")`**: catches `httpsx:` (URL-040).
 - **Missing file and UNC targets** in Office links (URL-038). Those make desktop Word fetch from an attacker's SMB share.
@@ -527,11 +557,12 @@ Other likely slips:
 ### 3.5 Stylesheet (`prepareStylesheet`)
 
 - A single-pass `replace` can join new `@import` text out of the pieces it leaves behind (CSS-012).
-- Removal that stops at the first `;` inside a string or `url(data:…;base64,…)` leaves junk behind (CSS-013, G-23).
+- Removal that stops at the first `;` inside a string, a comment or `url(data:…;base64,…)` leaves junk behind (CSS-013). Removal that ignores a `{…}` block before the `;` swallows the next rule's `;` and leaves a stray `}` (CSS-026, G-23).
+- A brace scanner that doesn't skip strings and comments removes or keeps the wrong `}` (CSS-024, CSS-028). One that "balances" by adding braces, or removes an unmatched `{`, breaks "kept as written" (CSS-006).
 - A global regex with `lastIndex` state gives different results on a second call (CSS-022).
-- Anything that "fixes" the CSS (trimming, normalising newlines, balancing braces) breaks the "kept as written" contract (CSS-004 to CSS-006).
+- Anything else that "fixes" the CSS (trimming, normalising newlines) breaks the "kept as written" contract (CSS-004, CSS-005).
 
-The `@scope` wrapper on its own already makes `@import` inert: an `@import` inside a block, or after any other rule, is invalid CSS. So the removal mainly gives the warning. Deliberately unbalanced braces *can* close the scope early and style the whole form. The contract accepts that, because the project's CSS is trusted (G-24).
+The `@scope` wrapper on its own already makes `@import` inert: an `@import` inside a block, or after any other rule, is invalid CSS. So the removal mainly gives the warning. Before the G-24 decision, deliberately unbalanced braces could close the scope early and style the whole form. Now every stray `}` is removed, and CSS-029 checks over a fuzz run that nothing in the inner text can bring the brace depth below 0.
 
 ### 3.6 Warnings (`createWarner`)
 
@@ -556,11 +587,11 @@ The product owner decides each of these. Tests that depend on one name it in the
 
 | ID | Where | The gap | What the tests assume, and why |
 |---|---|---|---|
-| G-01 | `UrlCheck.href`, §5.1.3 | "The normalised address" doesn't say whether `href` is the serialised URL (`new URL(x).href`: lower-cased host, trailing `/` on an empty path, punycode, percent-encoding) or the prefixed string (`"https://" + value`). | Tests compare with ≡ (parsed equality) and never pin the exact string. **Recommend** the serialised form: it's exactly what the browser will use, and it can contain no whitespace or control characters. |
-| G-02 | `UrlProblem` "unparseable", §5.1.2 | "Whitespace" and "trim" aren't defined. JS `trim` and `\s` cover NBSP, U+2028, U+3000 and the BOM. The URL parser instead strips C0 controls. Internal control characters other than whitespace (`\u0001`) aren't mentioned. | JS semantics: `String.prototype.trim` for trimming, `/\s/` for "contains whitespace". Control characters aren't asserted, except that a leading one must never lead to `javascript:` (URL-063). |
+| G-01 | `UrlCheck.href`, §5.1.3 | **Decided 14 Dec 2026.** `href` is `new URL(prefixed).href` (see the decisions at the top). | Tests assert `href` exactly (URL-001 to URL-079, URL-095). |
+| G-02 | §5.1.2 trimming | "Trim" isn't defined. JS `trim` removes NBSP, U+2028, U+3000 and the BOM; the URL parser instead strips C0 controls. G-05 now settles what may appear *inside* a URL, but not what trimming removes. | JS `String.prototype.trim` (URL-012, URL-062, URL-080, DISP-030). |
 | G-03 | §5.1.3 Office schemes | Only `ofe\|u\|` and the short form are described. Not covered: `ofv\|u\|` (open for view), `nft\|u\|…\|s\|…` (new from template, two addresses), upper-case command names, an upper-case carried scheme, an empty or missing address, a bare host (`ms-word:contoso.com/a.docx`). | `ofv` is accepted (same shape as `ofe`). The carried scheme is case-insensitive like the allow-list. Empty → `officeTargetNotAllowed`. The carried address is not given `https://` (the prefix applies to the whole value only). `nft` isn't tested. |
 | G-04 | §2 "a value without a scheme", §5.1.3 regex | Surprising but follows from the regex: `localhost:3000` and `intranet:8080/x` are "schemes" → `schemeNotAllowed`. `main.aspx?pagetype=…` becomes `https://main.aspx/`. `someone@example.com` becomes an `https://` link to `example.com` with user info. | Tests pin the contract's results (URL-056, URL-069). Is this what the product owner wants? An email address without `mailto:` is the most likely user mistake. |
-| G-05 | `UrlProblem` "whitespace after trimming" | The rule rejects `tel:+61 3 9600 4000`, `mailto:a@b.com?subject=Hello World`, and an Office link to `https://…/My Doc.docx`, all of which users type or paste. | Tests pin `unparseable` (URL-043). The product owner may want spaces allowed in `tel:` (removed) or percent-encoded in the path. |
+| G-05 | `UrlProblem` "whitespace after trimming" | **Decided 14 Dec 2026.** U+0020 is allowed inside a URL; any other whitespace, C0 control or DEL is `unparseable`. | URL-043, URL-063, URL-071, URL-072, URL-076, URL-077, URL-079, EDIT-017. |
 | G-06 | §5.1.3 | No rule on user info (`https://trusted.example@evil.example`), IDN homographs, or IP-address hosts, which are all phishing-shaped. | Allowed, as the contract says (URL-010, URL-011). Raised so it's a decision, not an accident. |
 | G-07 | §2 | Empty app links (`mailto:`, `tel:`, `msteams:`) parse, and their schemes are allowed. | ok, `app` (URL-025). |
 | G-08 | §7.2 vs §5.1.3 | §7.2 says encoded `javascript:` forms are "rejected". Under the contract's algorithm, HTML-entity forms (`javascript&colon;alert(1)`, `&#106;avascript:…`) have no `:` scheme. So they become `https://` links to a junk host, which is harmless but not "rejected". | Tests assert the security property (never a `javascript:` href), not `ok: false` (URL-065). |
@@ -572,14 +603,14 @@ The product owner decides each of these. Tests that depend on one name it in the
 | G-14 | name regex | `{1,250}` limits only the part after the first `_`. The prefix is unlimited, so the total length isn't capped (Dataverse's own limit on `webresource.name` isn't stated). | Pinned as written (NAME-011). |
 | G-15 | `readWebResource` | Which `problem` when several apply (e.g. wrong type *and* empty; too large *and* invalid UTF-8)? | The order the TSDoc lists them: rows → type → empty → decode (Base64, then UTF-8) → size → SVG sniff (WR-010, WR-037). |
 | G-16 | size limit, BOM | Is the BOM counted in "decoded bytes"? Is only one leading BOM dropped? | Counted (it's a byte). One BOM is dropped (WR-023, WR-043). |
-| G-17 | "valid Base64" | Is Base64 with whitespace or missing padding valid? `atob` (WHATWG forgiving-base64) and GridFormatter's decoder, which §5.5 says to move into `@wb-pcf/shared`, accept both. But then the svg `dataUri` "uses the stored Base64 unchanged" and would carry the whitespace into `url("…")`. | Accepted (WR-017). The `dataUri` for whitespace content isn't pinned. **Suggest** that `dataUri` drops whitespace. |
+| G-17 | "valid Base64", svg `dataUri` | **Decided 14 Dec 2026** for the `dataUri`: the prefix + the stored content with all whitespace removed. Still assumed: whitespace and missing padding are valid Base64, as with `atob`. | WR-017, WR-036. |
 | G-18 | SVG sniff | Not covered: `<SVG` (upper case), a namespace-prefixed root (`<svg:svg>`, valid SVG), processing instructions other than the XML declaration (`<?xml-stylesheet?>`), a DOCTYPE with an internal subset (`[…]` containing `>`, which Adobe Illustrator writes), the order of prolog items. | `<SVG` → `notSvg` (XML is case-sensitive). `svg:svg` → `notSvg` (the contract literally requires `<svg` followed by whitespace, `>` or `/`). Other PIs → `notSvg`. An internal subset → accepted. Prolog items in any order, after an optional BOM. |
-| G-19 | `readWebResource` row checks | Does the row's `name` have to match the argument (case)? Is `webresourcetype` as a string (`"2"`) accepted? | The name isn't checked; the result's `name` is the argument. The type is compared strictly as a number. |
+| G-19 | `readWebResource` row checks | **Decided 14 Dec 2026** for the type: it must be the number 2 or 11, and `"2"` is `wrongType`. Still assumed: the row's `name` isn't checked, and the result's `name` is the argument. | WR-006, WR-013. |
 | G-20 | §5.5 "content non-empty" | Is decoded CSS that is only whitespace "empty"? | No: `empty` is about the Base64 `content` (WR-042). |
-| G-21 | `data.ts` | Not covered: (a) when one request serves both kinds, is each caller's result checked for its own kind? (b) whose `name` (casing) is in a joiner's result? (c) §5.5 says "module-scope `Map`", while the contract creates the cache per store; can two stores share it? (d) does a caller that joins late share the first caller's timer? (e) what do `timeoutMs` `0`, negative, `NaN` or `Infinity` mean? (f) a `webAPI` without the method? | (a) Yes, per kind (the request is cached, not the result). (b) Not pinned. (c) Per store. Tests also use unique names, so they pass either way except STORE-026. (d) Yes. (e) The default for values that aren't positive and finite; `Infinity` means no timeout. (f) Treated like `undefined`: `requestFailed`. |
+| G-21 | `data.ts` | Not covered: (a) when one request serves both kinds, is each caller's result checked for its own kind? (b) whose `name` (casing) is in a joiner's result? (c) §5.5 says "module-scope `Map`", while the contract creates the cache per store; can two stores share it? (d) does a caller that joins late share the first caller's timer? (e) what do `timeoutMs` `0`, negative, `NaN` or `Infinity` mean? (f) a `webAPI` without the method? | (a) Yes, per kind (the request is cached, not the result). (b) Not pinned. (c) Per store. Tests also use unique names, so they pass either way except STORE-026. (d) Yes. (e) `0`, negative and `NaN` use the default; `Infinity` isn't pinned beyond "never throws". (f) Treated like `undefined`: `requestFailed`. |
 | G-22 | §5.7 vs `data.ts` | §5.7 gives "webAPI unavailable" its own row and warning, but the contract reports it as `requestFailed`, the same as a failed request. The two can only differ by message wording, which isn't specified. | Not distinguished. Tests check only that the message names the resource. |
-| G-23 | `prepareStylesheet` `@import` | Not covered: (a) an `@import` with no `;` (at the end of the text, or followed by a rule); (b) a `;` inside the import's string or `url(data:…;base64,…)`; (c) `@import` inside a comment or a string; (d) `@imports` / `@import-foo` (different at-rules); (e) escaped `@\69mport` (CSS unescapes at-rule names); (f) the exact text left after removal; (g) §5.6 says "lines starting with `@import`", while the contract says "every `@import` rule". | (a) At the end of the text: removed. Followed by a rule: not tested. Taken literally, removal runs to the next `;` and can leave a stray `}` that closes the scope early. **Suggest** the PO decide. (b) Only "no `@import` left, other rules kept" is asserted. (c) Not pinned. (d) Kept. (e) Not tested: inert inside `@scope`. (f) Exactly the characters from `@` to `;` are removed (CSS-007 exact form only). (g) The contract governs: anywhere. |
-| G-24 | §5.6 scoping | Deliberately unbalanced braces (`} a { color: red }`) close `@scope` early and restyle the whole form. An unterminated `/*` swallows the closing brace. The contract keeps text "as written", so these aren't defended. | Pinned as "kept verbatim" (CSS-006, CSS-021). Acceptable only because the project's CSS web resource is trusted. The PO should confirm. |
+| G-23 | `prepareStylesheet` `@import` | **Decided 14 Dec 2026** for where a rule ends (see the decisions at the top). Still assumed: (c) an `@import` inside a comment or a string isn't pinned; (d) `@imports` / `@import-foo` are kept; (e) escaped `@\69mport` isn't tested; (g) the contract governs over §5.6's "lines starting with `@import`". | CSS-007 to CSS-016, CSS-026, CSS-027. |
+| G-24 | §5.6 scoping | **Decided 14 Dec 2026.** Stray `}` outside strings and comments are removed; an unterminated `/*` is kept. | CSS-006, CSS-021, CSS-023 to CSS-025, CSS-029. |
 | G-25 | `checkEdit` maxLength | Length in UTF-16 code units or code points? Non-integer `maxLength`? | UTF-16 code units (`.length`), which matches the HTML `maxlength` attribute the `Input` gets. Compared numerically (EDIT-012, EDIT-013). |
 | G-26 | `createWarner` | Are keys compared exactly (case, whitespace)? What if `log` throws? | Exact comparison. A throwing `log` isn't tested; the host-safety rule suggests the warner should swallow it. PO to decide. |
 | G-27 | §7.2 / §7.4 examples | (a) "No hard-coded publisher prefix": does that include comments, which may well say "e.g. `wbsuper_LinkButton.link.css`"? (b) §7.4 says to declare brand colours on `:scope { … }`, but also to scope every rule to its own mode. Combined into one web resource, both files declare the same `--linkbutton-*` properties on `:scope`, and the later file's values win for *both* modes. (c) §7.2 says "any `.linkbutton…` class"; a strict list catches typos. (d) Must each file declare all five custom properties, or only those it uses? | (a) Outside comments only. (b) One `:scope` block of custom properties is allowed. **Suggest** `:scope.linkbutton--link { --linkbutton-…}` instead, so combined files can't clash. (c) The strict §5.6 list. (d) Only those used, with the §7.4 values. |
@@ -587,6 +618,19 @@ The product owner decides each of these. Tests that depend on one name it in the
 | G-29 | `DisplayInput` | Typed `string \| null \| undefined`, but `index.ts` reads `unknown` raw values. Values for `displayAs`/`openIn` outside their unions. | Never throws. Non-string text counts as blank. |
 | G-30 | §5.1.5 tooltip | "When the text is cut off, the tooltip also shows the full display text", but `DisplayState.title` is only the `href`. Truncation is measured in the view, so the combined tooltip is the view's job and can't be tested here. | `title === href` (DISP-006). The rest is covered by the §7.3 dev matrix. |
 | G-31 | §5.7, the contract | The "unsafe URL → one `console.warn`" rule has no home in the contract: `resolveDisplay` returns no warnings, and `unsafe` carries no `problem`. Similarly, `urlReadable` and `urlEditable` (`security.readable === false`; `!isControlDisabled && security.editable !== false`) are worked out in `index.ts`. | Untestable in Jest; left to the §7.3 matrix. **Suggest** a contract change: `unsafe` carries its `problem` (or a `Warning`), plus a pure `fieldAccess(security, isControlDisabled)` helper. |
+
+### 4.1 New ambiguities raised by the decisions
+
+| ID | Where | The gap | What the tests assume, and why |
+|---|---|---|---|
+| N-1 | G-23, G-24 scanners | "Skipping strings" doesn't say whether a backslash escapes the next character in a string (`"\""`), whether a newline ends a string (CSS reads an unescaped newline as the end of a bad string), or whether an escaped `\}` outside a string is a brace. | CSS tokenizer rules: a backslash escapes the next character in a string (CSS-028), and an unescaped line break ends a string, so the braces after it count (CSS-030). `\}` outside strings isn't tested, and the fuzz alphabet for CSS-029 leaves out newline and backslash. |
+| N-2 | G-23 | Is an `@import` found inside a comment or a string? (Unchanged from G-23(c).) | Not pinned (CSS-016). |
+| N-3 | G-01 | `new URL` differs between runtimes for non-special schemes. Node keeps a space in an opaque path (`tel:+61 3 9600 4000`), and some browsers have handled opaque paths differently. | The tests pin Node's `new URL`, which the decision names. The dev matrix shows what the browser does with the resulting `href`. |
+| N-4 | G-05 | "Every other whitespace" isn't listed. Zero-width characters (U+200B) aren't whitespace in JS. | JS `/\s/` minus U+0020, plus C0 controls and DEL (URL-072, URL-079). U+200B isn't pinned. |
+| N-5 | G-23 | An `@import` whose block never closes (`@import x { a`). | Not tested. Presumably removed to the end. |
+| N-6 | G-23 | Does an `@import` inside a block (`.a{@import x}`) count in `removedImports`? | Yes, it's an `@import` rule (CSS-027). |
+| N-7 | G-23, G-24 | An `@import` followed by a stray `}`: does the stray brace end the import (it closes no *enclosing* block), or does the import run on to the next `;` or block? `"@import url(x) } .b{}"` gives `" .b{}"` one way and `""` the other. | Not tested. PO to decide. |
+| N-8 | CSS-012 | Pieces left after a removal can join into new `@import` text (`"@imp@import 'x';ort …"`). A tokenizer that reads it as CSS finds no `@import` rule in the input at all, so it removes nothing. Since G-24 the result is inert inside `@scope`. | The output contains no `@import` text. If the PO considers this over-strict, CSS-012 should be dropped. |
 
 ---
 
@@ -618,33 +662,33 @@ These tests run in Node without a DOM, and §7.5 forbids jsdom and Testing Libra
 
 | Requirement | Tests |
 |---|---|
-| §2 Allowed URL schemes | URL-001–012, URL-020–025, URL-030–044, URL-050–057, URL-060–069 |
+| §2 Allowed URL schemes | URL-001–012, URL-020–025, URL-030–044, URL-050–057, URL-060–069, URL-076–079 |
 | §2 Display text / fallback / no text | DISP-009–014, CFG-030–034 |
 | §2 Display as, Open in | DISP-001–005, DISP-008, CFG-002–008 |
-| §2 Editing, Empty URL, Read-only | DISP-015–019, EDIT-001–016 |
+| §2 Editing, Empty URL, Read-only | DISP-015–019, EDIT-001–017 |
 | §3 L-1 … L-7 (VERIFY) | Out of scope (§5); L-7 partly by STORE-022, STORE-023 |
 | §4 Validation: names | NAME-001–019, CFG-009–014 |
 | §4 Validation: styleClass | CFG-015–025 |
 | §4 Validation: enums | CFG-001–008 |
 | §5.1 step 1 (not readable) | DISP-017, DISP-024 |
 | §5.1 step 2 (empty) | URL-080, DISP-015, DISP-016 |
-| §5.1 step 3 (normalise, allow-list) | URL-001–094, DISP-020–023 |
+| §5.1 step 3 (normalise, allow-list) | URL-001–095, DISP-020–023 |
 | §5.1 step 4 (display text, no-text warning) | DISP-009–014, DISP-030, CFG-030–036 |
 | §5.1 step 5 (tooltip) | DISP-006 (rest out of scope, G-30) |
 | §5.2 Display (target, rel, new-tab note, app links) | DISP-001–008 |
-| §5.3 Editing (checks before saving) | EDIT-001–016, DISP-016, DISP-018, DISP-019 |
+| §5.3 Editing (checks before saving) | EDIT-001–017, DISP-016, DISP-018, DISP-019 |
 | §5.4 Syncing with the form | Out of scope (§5) |
 | §5.5 Query | QRY-001–003, STORE-002 |
 | §5.5 One request per name, timeout | STORE-004–009, STORE-014–021 |
 | §5.5 Checks (rows, type, size, SVG) | WR-007–043 |
 | §5.5 Decoding | WR-001–005, WR-016–019 |
 | §5.5 Icon data URI | WR-002, WR-003, WR-034, WR-036 |
-| §5.6 `@import`, `@scope` | CSS-001–022 |
+| §5.6 `@import`, `@scope` | CSS-001–030 |
 | §5.6 Class contract | EX-004 (view out of scope) |
 | §5.7 Failure handling | CFG-004, CFG-010, CFG-021, STORE-010–013, STORE-022, WR-038, WARN-001–013 |
 | §5.8 States | DISP-001, DISP-002, DISP-013, DISP-015–024 |
 | §6 Accessibility | DISP-008 (new-tab note), EX-011; the rest out of scope |
-| §7.2 Floor list | every bullet is covered: url.ts (URL-*), display.ts (DISP-*), config.ts (NAME-*, CFG-*), webResource.ts (WR-*), stylesheet.ts (CSS-005 to CSS-013), examples (EX-002 to EX-005) |
+| §7.2 Floor list | every bullet is covered: url.ts (URL-*), display.ts (DISP-*), config.ts (NAME-*, CFG-*), webResource.ts (WR-*), stylesheet.ts (CSS-005 to CSS-014, CSS-023 to CSS-030), examples (EX-002 to EX-005) |
 | §7.4 Example deliverables | EX-001–017 |
 | §9 Don't inline SVG / don't rewrite the stored URL / no extra requests | WR-034, WR-036, EDIT-003, EDIT-016, DISP-022, STORE-027 |
 
@@ -652,8 +696,8 @@ These tests run in Node without a DOM, and §7.5 forbids jsdom and Testing Libra
 
 | Export | Tests |
 |---|---|
-| `checkUrl`, `UrlCheck`, `UrlProblem`, `UrlKind` | URL-001–094; cross-checked by DISP-007, EDIT-014 |
-| `checkEdit`, `EditCheck` | EDIT-001–005, EDIT-007–016 |
+| `checkUrl`, `UrlCheck`, `UrlProblem`, `UrlKind` | URL-001–095; cross-checked by DISP-007, EDIT-014 |
+| `checkEdit`, `EditCheck` | EDIT-001–005, EDIT-007–017 |
 | `EDIT_MESSAGES` | EDIT-005, EDIT-006, EDIT-007 |
 | `resolveDisplay`, `DisplayInput`, `DisplayState` | DISP-001–031 |
 | `parseConfig`, `RawProperties`, `ControlConfig`, `ParsedConfig` | CFG-001–044 |
@@ -661,7 +705,7 @@ These tests run in Node without a DOM, and §7.5 forbids jsdom and Testing Libra
 | `webResourceQuery` | QRY-001–003, STORE-002 |
 | `readWebResource`, `WebResourceResult`, `WebResourceProblem` | WR-001–043, STORE-002, STORE-008, STORE-025, EX-015 |
 | `WEB_RESOURCE_TYPES`, `MAX_WEB_RESOURCE_BYTES` | WR-000, WR-020–024, EX-003, EX-015 |
-| `prepareStylesheet`, `PreparedStylesheet` | CSS-002–022, EX-002 |
+| `prepareStylesheet`, `PreparedStylesheet` | CSS-002–030, EX-002 |
 | `SCOPE_ROOT` | CSS-001 |
 | `createWarner`, `Warning` | WARN-001–013; `Warning` shape by CFG-035, CFG-040 |
 | `createWebResourceStore`, `WebResourceStore`, `WebApiLike` | STORE-002–029 |
@@ -674,19 +718,19 @@ No contract export is untested. §5.4 and the VERIFY items are deliberately left
 
 | Module | spec | boundary | adversarial | robustness | contract | Total |
 |---|---|---|---|---|---|---|
-| url.ts: `checkUrl` (URL) | 21 | 19 | 18 | 2 | 4 | 64 |
-| url.ts: `checkEdit` (EDIT) | 5 | 5 | 1 | 1 | 4 | 16 |
+| url.ts: `checkUrl` (URL) | 25 | 19 | 18 | 2 | 5 | 69 |
+| url.ts: `checkEdit` (EDIT) | 6 | 5 | 1 | 1 | 4 | 17 |
 | display.ts (DISP) | 18 | 4 | 0 | 2 | 7 | 31 |
 | config.ts: `webResourceName` (NAME) | 6 | 6 | 4 | 2 | 1 | 19 |
 | config.ts: `parseConfig` (CFG) | 16 | 9 | 1 | 4 | 7 | 37 |
 | webResource.ts: query (QRY) | 1 | 1 | 0 | 0 | 1 | 3 |
 | webResource.ts: read and constants (WR) | 13 | 14 | 6 | 4 | 7 | 44 |
-| stylesheet.ts (CSS) | 9 | 4 | 2 | 3 | 4 | 22 |
+| stylesheet.ts (CSS) | 12 | 4 | 6 | 3 | 5 | 30 |
 | warnings.ts (WARN) | 3 | 2 | 2 | 1 | 5 | 13 |
 | data.ts (STORE) | 11 | 2 | 4 | 3 | 9 | 29 |
 | examples (EX) | 16 | 0 | 1 | 0 | 0 | 17 |
-| **Total** | **119** | **66** | **39** | **22** | **49** | **295** |
+| **Total** | **127** | **66** | **43** | **22** | **51** | **309** |
 
-80 of the 295 depend wholly or partly on an assumption in §4, and name it in **Assumes**.
+66 of the 309 depend wholly or partly on an assumption in §4 or §4.1, and name it in **Assumes**.
 
-Many IDs are table-driven (`test.each`), so the number of Jest test cases will be several times higher.
+Many IDs are table-driven (`test.each`), so Jest runs 844 test cases: url 256, config 192, webResource 128, display 105, stylesheet 67, data 45, examples 31, warnings 20.
