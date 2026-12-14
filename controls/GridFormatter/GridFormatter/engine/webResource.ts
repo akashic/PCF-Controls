@@ -79,18 +79,5 @@ function compareNames(a: string, b: string): number {
 	return a.toLowerCase() < b.toLowerCase() ? -1 : 1;
 }
 
-/**
- * Decodes Base64 (whitespace ignored) and reads the bytes as UTF-8. Returns
- * `null` when the input isn't Base64 or the bytes aren't valid UTF-8.
- */
-export function decodeBase64Utf8(base64: string): string | null {
-	try {
-		const binary = atob(base64.replace(/\s+/g, ""));
-		const bytes = new Uint8Array(binary.length);
-		for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-		// fatal: reject invalid UTF-8 rather than show U+FFFD; the BOM is dropped by default.
-		return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-	} catch {
-		return null;
-	}
-}
+/** The decoder moved to `@wb-pcf/shared` (LinkButton uses it too); re-exported so existing imports keep working. */
+export { decodeBase64Utf8 } from "@wb-pcf/shared";
